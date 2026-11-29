@@ -133,6 +133,27 @@ it('shows members the expense status without a write action', async () => {
   expect(screen.queryByText('$0.00')).not.toBeInTheDocument();
 });
 
+it.each([true, false])('excludes cancelled sessions from expense prompts (admin=%s)', async (isAdmin) => {
+  vi.mocked(useAuth).mockReturnValue({ user: { name: 'Jane' }, isAdmin } as ReturnType<typeof useAuth>);
+  vi.mocked(api.listUnsettledSessions).mockResolvedValue({
+    items: [...outstanding, { ...outstanding[0], session_id: 'cancelled', title: 'Cancelled game', status: 'cancelled' }],
+    total: 3,
+  });
+  renderPage();
+  const region = await screen.findByRole('region', { name: /Expenses to record/ });
+  expect(within(region).queryByText('Cancelled game')).not.toBeInTheDocument();
+  expect(within(region).getAllByRole('listitem')).toHaveLength(2);
+  expect(within(region).getByRole('heading')).toHaveTextContent('Expenses to record 2');
+});
+
+it('hides the expense prompt when every returned session is cancelled', async () => {
+  vi.mocked(api.listUnsettledSessions).mockResolvedValue({
+    items: [{ ...outstanding[0], status: 'cancelled' }], total: 1,
+  });
+  await act(async () => { renderPage(); });
+  expect(screen.queryByRole('region', { name: /Expenses to record/ })).not.toBeInTheDocument();
+});
+
 
 it('shows a future next date when a cancelled game and another game have started', async () => {
   const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-05T19:10:00+11:00'));

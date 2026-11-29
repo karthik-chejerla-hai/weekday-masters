@@ -182,7 +182,7 @@ func (s *ExpenseService) Confirm(id uuid.UUID, in ExpenseInput, actor *models.Us
 func (s *ExpenseService) ListUnsettledSessions() ([]PastSessionView, error) {
 	items := []PastSessionView{}
 	err := scheduledSessionsWithSettlementStatus(database.DB).
-		Select(`s.id AS session_id,s.title,s.starts_at,s.ends_at,s.settled,
+		Select(`s.id AS session_id,s.title,s.status,s.starts_at,s.ends_at,s.settled,
  0 AS total_cents,((SELECT COUNT(*) FROM rsvps r WHERE r.session_id=s.id AND r.status='in') +
  (SELECT COUNT(*) FROM guest_rsvps g WHERE g.session_id=s.id AND g.status='in')) AS player_count`).
 		Where("s.ends_at < ? AND s.status != ? AND NOT s.settled", utils.NowInSydney(), models.SessionStatusCancelled).

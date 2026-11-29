@@ -4,8 +4,9 @@ import { AlertTriangle, Loader2, Plus } from 'lucide-react';
 import { api } from '../services/api';
 import ParticipantRow, { type EditableLine } from '../components/settlement/ParticipantRow';
 import SettlementBreakdown from '../components/settlement/SettlementBreakdown';
+import CancelUnplayedSession, { CancelledSessionNotice } from '../components/settlement/CancelUnplayedSession';
 import { formatCents, parseDollarsToCents } from '../components/money/format';
-import type { ApiError, PlayerBalance, SettlementInput, SettlementPreview } from '../types';
+import type { ApiError, PlayerBalance, Session, SettlementInput, SettlementPreview } from '../types';
 
 /** The shortfall the server reports when the bag cannot cover the night. */
 interface StockShortfall {
@@ -23,6 +24,7 @@ export default function AdminSettlement() {
   const navigate = useNavigate();
 
   const [members, setMembers] = useState<PlayerBalance[]>([]);
+  const [session, setSession] = useState<Session | null>(null);
   const [lines, setLines] = useState<EditableLine[]>([]);
   const [extraHours, setExtraHours] = useState(0);
   const [preview, setPreview] = useState<SettlementPreview | null>(null);
@@ -34,6 +36,8 @@ export default function AdminSettlement() {
   const [isSettling, setIsSettling] = useState(false);
   const [shortfall, setShortfall] = useState<StockShortfall | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reviewingCancellation, setReviewingCancellation] = useState(false);
+  const [cancelledSessionId, setCancelledSessionId] = useState<string | null>(null);
 
   const hasExtraHour = extraHours > 0;
 
@@ -55,13 +59,19 @@ export default function AdminSettlement() {
   // default to anyway.
   useEffect(() => {
     if (!sessionId) return;
+    setIsLoading(true);
+    setReviewingCancellation(false);
+    setSession(null);
+    let active = true;
 
     (async () => {
       try {
         const [balances, seeded] = await Promise.all([
           api.listBalances(),
           api.previewSettlement(sessionId, {}),
+          api.getSession(sessionId).then(data => { if (active) setSession(data.session); }),
         ]);
+        if (!active) return;
         setMembers(balances);
         setLines(
           seeded.lines.map((line) => ({
@@ -76,12 +86,14 @@ export default function AdminSettlement() {
         setPreview(seeded);
         hasSeeded.current = true;
       } catch (err) {
+        if (!active) return;
         const apiError = readApiError(err);
         setError(apiError?.message ?? 'Could not open this session for settling.');
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     })();
+    return () => { active = false; };
   }, [sessionId]);
 
   // Re-cost on every change, so what is on screen is what settling will post.
@@ -184,9 +196,15 @@ export default function AdminSettlement() {
     );
   }
 
+  if (sessionId && (cancelledSessionId === sessionId || session?.status === 'cancelled')) return <CancelledSessionNotice sessionId={sessionId} />;
+
   return (
     <div className="space-y-6">
       <h1 className="text-lg font-semibold text-slate-900">Settle this session</h1>
+
+      {session && <CancelUnplayedSession key={session.id} sessionId={session.id} title={session.title} disabled={isSettling} onReviewChange={setReviewingCancellation} onCancelled={() => setCancelledSessionId(session.id)} />}
+
+      {!reviewingCancellation && <>
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -269,6 +287,7 @@ export default function AdminSettlement() {
             ? `Settle — charge ${formatCents(preview.totals.charged_cents)}`
             : 'Settle'}
       </button>
+      </>}
     </div>
   );
 }

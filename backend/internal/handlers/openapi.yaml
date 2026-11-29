@@ -2001,6 +2001,38 @@ paths:
         "409": { $ref: "#/components/responses/LedgerConflict" }
         "422": { $ref: "#/components/responses/LedgerUnprocessable" }
 
+  /admin/sessions/{id}/expense/cancel:
+    post:
+      tags: [Settlement]
+      summary: Mark a finished, unplayed session as cancelled
+      description: >-
+        Approved admins only. Retrospectively cancels a finished native session
+        with no settlement history (including reversals) or game results (including
+        voided results). Retains RSVPs. Creates no settlement, ledger entries,
+        announcement or notifications. Already cancelled sessions are idempotent;
+        retries retain the original reason. Locks the session against concurrent
+        settlement and game creation. Upcoming cancellation uses the normal session
+        cancellation endpoint instead.
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CancelSessionRequest" }
+      responses:
+        "200":
+          description: Cancelled session; no settlement required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/LedgerConflict" }
+        "422": { $ref: "#/components/responses/LedgerUnprocessable" }
+
   /admin/sessions/{id}/expense/preview:
     post:
       tags: [Settlement]

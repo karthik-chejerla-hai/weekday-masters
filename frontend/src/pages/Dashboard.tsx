@@ -24,7 +24,7 @@ export default function Dashboard() {
   useEffect(() => {
     let active = true;
     const refresh = () => api.listUnsettledSessions().then((data) => {
-      if (active) { setUnsettled(data.items); setExpenseError(false); }
+      if (active) { setUnsettled(data.items.filter(session => session.status !== 'cancelled')); setExpenseError(false); }
     }).catch(() => { if (active) setExpenseError(true); });
     void refresh();
     window.addEventListener('focus', refresh);
