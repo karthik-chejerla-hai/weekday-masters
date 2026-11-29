@@ -550,6 +550,11 @@ class ApiService {
     return response.data;
   }
 
+  async cancelUnplayedSession(sessionId: string, reason: string): Promise<Session> {
+    const response = await this.client.post<Session>(`/admin/sessions/${sessionId}/expense/cancel`, { reason });
+    return response.data;
+  }
+
   async previewSharedExpense(input: SharedExpenseInput): Promise<SharedExpensePreview> {
     const response = await this.client.post<SharedExpensePreview>('/admin/expenses/preview', input);
     return response.data;

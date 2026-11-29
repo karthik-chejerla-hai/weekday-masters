@@ -9,11 +9,34 @@ import type { SettlementPreview } from '../types';
 vi.mock('../services/api', () => ({
   api: {
     listBalances: vi.fn(),
+    getSession: vi.fn(),
     previewSettlement: vi.fn(),
     settleSession: vi.fn(),
     recordShuttlePurchase: vi.fn(),
+    cancelUnplayedSession: vi.fn(),
   },
 }));
+
+it('can mark an unplayed session cancelled from the advanced form', async () => {
+  vi.mocked(api.cancelUnplayedSession).mockResolvedValue({ status: 'cancelled' } as never);
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={['/admin/sessions/s1/settle']}><Routes><Route path="/admin/sessions/:id/settle" element={<AdminSettlement />} /></Routes></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: /Session wasn’t played — mark as cancelled/ }));
+  expect(screen.getByRole('heading', { name: 'Mark “Tuesday badminton” as cancelled?' })).toBeInTheDocument();
+  expect(screen.queryByLabelText('Did you play on?')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('No settlement required');
+  expect(api.cancelUnplayedSession).toHaveBeenCalledWith('s1', '');
+  expect(api.settleSession).not.toHaveBeenCalled();
+});
+
+it('keeps cancellation available when an expense cannot be previewed', async () => {
+  vi.mocked(api.previewSettlement).mockRejectedValue(shortfallError());
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole('button', { name: /Session wasn’t played — mark as cancelled/ }));
+  expect(screen.getByRole('button', { name: 'Confirm cancellation' })).toBeEnabled();
+});
 
 const members = [
   { user_id: 'u1', name: 'Karthik', balance_cents: 4250 },
@@ -83,6 +106,7 @@ function renderPage() {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.listBalances).mockResolvedValue(members);
+  vi.mocked(api.getSession).mockResolvedValue({ session: { id: 's1', title: 'Tuesday badminton', status: 'open' } } as never);
   vi.mocked(api.previewSettlement).mockResolvedValue(makePreview());
 });
 

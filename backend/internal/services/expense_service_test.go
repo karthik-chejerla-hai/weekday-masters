@@ -315,6 +315,9 @@ func TestExpenseDefaultsAndUnsettledList(t *testing.T) {
 	if err != nil || len(items) != 2 || items[1].SessionID != f.session.ID || items[1].PlayerCount != 2 {
 		t.Fatalf("unsettled=%+v err=%v", items, err)
 	}
+	if items[1].Status != f.session.Status {
+		t.Fatalf("outstanding expense lost stored status: got %q, want %q", items[1].Status, f.session.Status)
+	}
 	in = p.Input
 	in.ExpectedPreview = p.Fingerprint
 	record, err := s.Confirm(f.session.ID, in, &f.admin)
