@@ -33,17 +33,19 @@ func NewSettlementService(ledger *LedgerService) *SettlementService {
 
 // LineInput is one participant as the admin has them on the settlement form.
 type LineInput struct {
-	UserID    uuid.UUID `json:"user_id"`
-	GuestName string    `json:"guest_name,omitempty"`
-	InBase    bool      `json:"in_base"`
-	InExtra   bool      `json:"in_extra"`
-	Comped    bool      `json:"comped"`
+	HoursPlayed []int     `json:"hours_played,omitempty"`
+	UserID      uuid.UUID `json:"user_id"`
+	GuestName   string    `json:"guest_name,omitempty"`
+	InBase      bool      `json:"in_base"`
+	InExtra     bool      `json:"in_extra"`
+	Comped      bool      `json:"comped"`
 }
 
 // SettleInput describes a settlement. Rates left at zero fall back to club
 // settings, so the common case is submitting the participant list and nothing
 // else.
 type SettleInput struct {
+	PerHour         bool
 	SessionID       uuid.UUID
 	ActualShuttles  *int
 	ExpectedPreview string
@@ -57,17 +59,11 @@ type SettleInput struct {
 }
 
 // BandView is what one band of the night cost and how it was shared.
-type BandView struct {
-	Hours        float64 `json:"hours"`
-	CourtCents   int64   `json:"court_cents"`
-	ShuttleUnits int     `json:"shuttle_units"`
-	ShuttleCents int64   `json:"shuttle_cents"`
-	TotalCents   int64   `json:"total_cents"`
-	Heads        int     `json:"heads"`
-}
+type BandView = models.SettlementHour
 
 // ChargeLineView is a costed participant line.
 type ChargeLineView struct {
+	HoursPlayed []int     `json:"hours_played,omitempty"`
 	UserID      uuid.UUID `json:"user_id"`
 	Name        string    `json:"name,omitempty"`
 	GuestName   string    `json:"guest_name,omitempty"`
@@ -94,6 +90,7 @@ type StockView struct {
 
 // SettlementPreview is what the form shows, and exactly what settling will post.
 type SettlementPreview struct {
+	HourBands   []BandView           `json:"hour_bands,omitempty"`
 	Fingerprint string               `json:"fingerprint,omitempty"`
 	Bands       map[string]*BandView `json:"bands"`
 	Totals      SettlementTotals     `json:"totals"`
@@ -103,6 +100,7 @@ type SettlementPreview struct {
 
 // rates carries the values actually used, after club defaults are applied.
 type rates struct {
+	perHour         bool
 	actualShuttles  *int
 	baseHours       float64
 	baseRateCents   int64
@@ -135,6 +133,7 @@ func (s *SettlementService) resolveRates(in SettleInput) (rates, error) {
 	}
 
 	r := rates{
+		perHour:         in.PerHour,
 		baseHours:       club.BaseHours,
 		baseRateCents:   club.BaseRateCents,
 		extraRateCents:  club.ExtraRateCents,
@@ -157,13 +156,19 @@ func (s *SettlementService) resolveRates(in SettleInput) (rates, error) {
 		r.shuttlesPerHour = *in.ShuttlesPerHour
 	}
 
+	for _, line := range in.Lines {
+		if line.HoursPlayed != nil {
+			r.perHour = true
+			break
+		}
+	}
 	if r.baseHours <= 0 {
 		return rates{}, ErrNotSettleable("A session must have at least some standard hours.")
 	}
 	if r.extraHours < 0 || r.baseRateCents < 0 || r.extraRateCents < 0 || r.shuttlesPerHour < 0 {
 		return rates{}, ErrNotSettleable("Rates and hours cannot be negative.")
 	}
-	if r.actualShuttles != nil {
+	if r.actualShuttles != nil || r.perHour {
 		for _, hours := range []float64{r.baseHours, r.extraHours} {
 			if hours > 99.99 || float64(models.HourHundredths(hours))/100 != hours {
 				return rates{}, ErrNotSettleable("Enter hours to at most two decimal places, up to 99.99.")
@@ -256,6 +261,9 @@ func (s *SettlementService) cost(
 	lines []LineInput,
 	stock money.Stock,
 ) (*SettlementPreview, []int64, error) {
+	if r.perHour {
+		return s.costHours(sessionID, r, lines, stock)
+	}
 	if err := validateLines(lines, r.hasExtra()); err != nil {
 		return nil, nil, err
 	}
@@ -300,7 +308,6 @@ func (s *SettlementService) cost(
 	extraTotal := r.extraCourtCents() + extraShuttleCents
 
 	amounts := make([]int64, len(lines))
-	var comped int64
 
 	// Each band is split among only its own participants. A player who went home
 	// after the standard hours contributes nothing to the extension — flat
@@ -328,26 +335,6 @@ func (s *SettlementService) cost(
 			amounts[share.lineIndex] = share.amount
 		}
 	}
-	// A comped player still counted as a head above, so nobody else's share
-	// moved. Their waived amount is absorbed by the club rather than quietly
-	// redistributed to the others.
-	for i, line := range lines {
-		if line.Comped {
-			comped += amounts[i]
-			amounts[i] = 0
-		}
-	}
-
-	var charged int64
-	for _, amount := range amounts {
-		charged += amount
-	}
-
-	views, err := s.lineViews(lines, amounts)
-	if err != nil {
-		return nil, nil, err
-	}
-
 	bands := map[string]*BandView{
 		"base": {
 			Hours:        r.baseHours,
@@ -375,12 +362,38 @@ func (s *SettlementService) cost(
 			CourtCents:   r.baseCourtCents() + r.extraCourtCents(),
 			ShuttleCents: baseShuttleCents + extraShuttleCents,
 			ShuttleUnits: baseUnits + extraUnits,
-			ChargedCents: charged,
-			SurplusCents: -comped,
 		},
-		Lines:      views,
+
 		StockAfter: StockView{Units: afterExtra.Units, AmountCents: afterExtra.ValueCents},
 	}
+	return s.finishCost(sessionID, r, preview, lines, amounts)
+}
+
+func (s *SettlementService) finishCost(sessionID uuid.UUID, r rates, preview *SettlementPreview, lines []LineInput, amounts []int64) (*SettlementPreview, []int64, error) {
+	var comped int64
+	// A comped player still counted as a head above, so nobody else's share
+	// moved. Their waived amount is absorbed by the club rather than quietly
+	// redistributed to the others.
+	for i, line := range lines {
+		if line.Comped {
+			comped += amounts[i]
+			amounts[i] = 0
+		}
+	}
+
+	var charged int64
+	for _, amount := range amounts {
+		charged += amount
+	}
+
+	views, err := s.lineViews(lines, amounts)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	preview.Lines = views
+	preview.Totals.ChargedCents = charged
+	preview.Totals.SurplusCents = -comped
 	preview.Fingerprint = settlementFingerprint(sessionID, r, preview)
 	return preview, amounts, nil
 }
@@ -478,6 +491,7 @@ func (s *SettlementService) lineViews(lines []LineInput, amounts []int64) ([]Cha
 		views = append(views, ChargeLineView{
 			UserID:      line.UserID,
 			Name:        names[line.UserID],
+			HoursPlayed: line.HoursPlayed,
 			GuestName:   line.GuestName,
 			InBase:      line.InBase,
 			InExtra:     line.InExtra,
@@ -591,6 +605,7 @@ func (s *SettlementService) Settle(in SettleInput) (*models.Settlement, *Settlem
 
 		record := models.Settlement{
 			SessionID:        in.SessionID,
+			HourBands:        costed.HourBands,
 			ActualShuttles:   in.ActualShuttles,
 			TransactionID:    txn.ID,
 			BaseHours:        r.baseHours,
@@ -613,11 +628,12 @@ func (s *SettlementService) Settle(in SettleInput) (*models.Settlement, *Settlem
 
 		for i, line := range lines {
 			chargeLine := models.ChargeLine{
+				HoursPlayed:  costed.Lines[i].HoursPlayed,
 				SettlementID: record.ID,
 				UserID:       line.UserID,
 				GuestName:    line.GuestName,
-				InBase:       line.InBase,
-				InExtra:      line.InExtra,
+				InBase:       costed.Lines[i].InBase,
+				InExtra:      costed.Lines[i].InExtra,
 				Comped:       line.Comped,
 				AmountCents:  amounts[i],
 			}
@@ -855,6 +871,7 @@ func (s *SettlementService) ListPastSessions(limit, offset int) ([]PastSessionVi
 
 // SettlementView is the full breakdown of a settled session.
 type SettlementView struct {
+	HourBands    []BandView           `json:"hour_bands,omitempty"`
 	SettlementID *uuid.UUID           `json:"settlement_id,omitempty"`
 	Imported     *ImportedSessionView `json:"imported,omitempty"`
 	Session      SessionSummary       `json:"session"`
@@ -952,6 +969,7 @@ func (s *SettlementService) settlementView(sessionID uuid.UUID, settlement *mode
 		lines = append(lines, ChargeLineView{
 			UserID:      line.UserID,
 			Name:        names[line.UserID],
+			HoursPlayed: line.HoursPlayed,
 			GuestName:   line.GuestName,
 			InBase:      line.InBase,
 			InExtra:     line.InExtra,
@@ -962,7 +980,7 @@ func (s *SettlementService) settlementView(sessionID uuid.UUID, settlement *mode
 
 	baseCourt := int64(settlement.BaseHours * float64(settlement.BaseRateCents))
 	extraCourt := int64(settlement.ExtraHours * float64(settlement.ExtraRateCents))
-	if settlement.ActualShuttles != nil {
+	if settlement.ActualShuttles != nil || len(settlement.HourBands) > 0 {
 		baseCourt = models.CountedCourtCents(settlement.BaseHours, settlement.BaseRateCents)
 		extraCourt = models.CountedCourtCents(settlement.ExtraHours, settlement.ExtraRateCents)
 	}
@@ -991,6 +1009,7 @@ func (s *SettlementService) settlementView(sessionID uuid.UUID, settlement *mode
 	consumed := settlement.CourtCents() + settlement.ShuttleCents()
 
 	return &SettlementView{
+		HourBands:    settlement.HourBands,
 		SettlementID: &settlement.ID,
 		Session: SessionSummary{
 			ID:       session.ID,

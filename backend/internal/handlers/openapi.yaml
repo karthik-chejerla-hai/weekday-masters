@@ -3997,6 +3997,7 @@ components:
         extra_hours: { type: number }
         extra_rate_cents: { type: integer, format: int64 }
         shuttles_per_hour: { type: number }
+        per_hour: { type: boolean, description: Split by individual hour. Use this for the default RSVP preview. }
         actual_shuttles: { type: integer, minimum: 0, maximum: 200, description: Count for the whole session. Omit to estimate from the hourly rate. }
         expected_preview: { type: string, description: Fingerprint of the preview approved by the admin. }
         lines:
@@ -4011,6 +4012,7 @@ components:
               guest_name:
                 type: string
                 description: Set to make this a guest line, counted as a head and charged to the host.
+              hours_played: { type: array, uniqueItems: true, items: { type: integer, minimum: 1 }, description: One-based session hours. When present these take precedence over the band flags. }
               in_base: { type: boolean }
               in_extra: { type: boolean }
               comped:
@@ -4035,6 +4037,7 @@ components:
         user_id: { type: string, format: uuid }
         name: { type: string }
         guest_name: { type: string }
+        hours_played: { type: array, uniqueItems: true, items: { type: integer, minimum: 1 }, description: One-based session hours. When present these take precedence over the band flags. }
         in_base: { type: boolean }
         in_extra: { type: boolean }
         comped: { type: boolean }
@@ -4044,6 +4047,10 @@ components:
       type: object
       properties:
         fingerprint: { type: string }
+        hour_bands:
+          type: array
+          description: Hourly costs in play order for hourly settlements.
+          items: { $ref: "#/components/schemas/SettlementBand" }
         bands:
           type: object
           properties:

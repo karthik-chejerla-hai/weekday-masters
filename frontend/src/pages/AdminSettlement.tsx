@@ -21,13 +21,13 @@ function readApiError(err: unknown): ApiError | null {
 
 async function seedSettlement(sessionId: string) {
   try {
-    return { seeded: await api.previewSettlement(sessionId, {}), shortage: null };
+    return { seeded: await api.previewSettlement(sessionId, { per_hour: true }), shortage: null };
   } catch (err) {
     const failure = readApiError(err);
     if (failure?.code !== 'shuttle_stock_short') throw err;
     // Load RSVP lines even when stock cannot cover the estimate.
     return {
-      seeded: await api.previewSettlement(sessionId, { actual_shuttles: 0 }),
+      seeded: await api.previewSettlement(sessionId, { per_hour: true, actual_shuttles: 0 }),
       shortage: failure.details as unknown as StockShortfall,
     };
   }
@@ -62,21 +62,24 @@ function SettlementForm({ sessionId }: { sessionId?: string }) {
   const [reviewingCancellation, setReviewingCancellation] = useState(false);
   const [cancelledSessionId, setCancelledSessionId] = useState<string | null>(null);
 
-  const hasExtraHour = extraHours > 0;
+  const [baseSlots, setBaseSlots] = useState(0);
+  const hours = Array.from({ length: baseSlots + extraHours }, (_, i) => i + 1);
 
   const input = useMemo<SettlementInput>(
     () => ({
+      per_hour: true,
       extra_hours: extraHours,
       ...(countOverride !== null && { actual_shuttles: Number(countOverride) }),
-      lines: lines.map(({ user_id, guest_name, in_base, in_extra, comped }) => ({
+      lines: lines.map(({ user_id, guest_name, hours_played, comped }) => ({
         user_id,
         guest_name,
-        in_base,
-        in_extra: hasExtraHour && in_extra,
+        hours_played,
+        in_base: hours_played.some(hour => hour <= baseSlots),
+        in_extra: hours_played.some(hour => hour > baseSlots),
         comped,
       })),
     }),
-    [lines, extraHours, hasExtraHour, countOverride]
+    [lines, extraHours, baseSlots, countOverride]
   );
 
   // Seed the form from the session's RSVPs, which is what the server would
@@ -97,13 +100,14 @@ function SettlementForm({ sessionId }: { sessionId?: string }) {
         ]);
         if (!active) return;
         setMembers(balances);
+        const baseCount = Math.ceil(seeded.bands.base.hours);
+        setBaseSlots(baseCount);
         setLines(
           seeded.lines.map((line) => ({
             user_id: line.user_id,
             name: line.name ?? '',
             guest_name: line.guest_name,
-            in_base: line.in_base,
-            in_extra: line.in_extra,
+            hours_played: line.hours_played ?? Array.from({ length: baseCount }, (_, i) => i + 1),
             comped: line.comped,
           }))
         );
@@ -168,8 +172,7 @@ function SettlementForm({ sessionId }: { sessionId?: string }) {
         user_id: member.user_id,
         name: member.name,
         profile_picture: member.profile_picture,
-        in_base: true,
-        in_extra: hasExtraHour,
+        hours_played: hours,
         comped: false,
       },
     ]);
@@ -184,8 +187,7 @@ function SettlementForm({ sessionId }: { sessionId?: string }) {
         user_id: host.user_id,
         name: host.name,
         guest_name: guestName.trim(),
-        in_base: true,
-        in_extra: hasExtraHour,
+        hours_played: hours,
         comped: false,
       },
     ]);
@@ -255,11 +257,17 @@ function SettlementForm({ sessionId }: { sessionId?: string }) {
           className="input"
           value={extraHours}
           onChange={(e) => {
-            const hours = Number(e.target.value);
-            setExtraHours(hours);
+            const nextExtra = Number(e.target.value);
+            setExtraHours(nextExtra);
             // Ticking everyone in by default when an extension is added is the
             // common case; the admin unticks whoever went home.
-            setLines((current) => current.map((line) => ({ ...line, in_extra: hours > 0 })));
+            setLines(current => current.map(line => ({
+              ...line,
+              hours_played: [
+                ...line.hours_played.filter(hour => hour <= baseSlots + nextExtra),
+                ...Array.from({ length: Math.max(0, nextExtra - extraHours) }, (_, i) => hours.length + i + 1),
+              ],
+            })));
           }}
         >
           <option value={0}>No — standard hours only</option>
@@ -284,7 +292,7 @@ function SettlementForm({ sessionId }: { sessionId?: string }) {
               key={`${line.user_id}-${line.guest_name ?? ''}-${index}`}
               line={line}
               costed={preview?.lines[index]}
-              hasExtraHour={hasExtraHour}
+              hours={hours}
               onChange={(next) => updateLine(index, next)}
               onRemove={() => removeLine(index)}
             />

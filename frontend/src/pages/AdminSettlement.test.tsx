@@ -270,3 +270,12 @@ it('retains the RSVP list when the initial estimate exceeds stock', async () => 
   expect(await screen.findByText('3 shuttles counted for the whole session')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Record' })).not.toBeInTheDocument();
 });
+
+it('records a late arrival in hours 2 and 3', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  await user.selectOptions(await screen.findByLabelText('Did you play on?'), '1');
+  await user.click(participants().getAllByLabelText('Hour 1')[0]);
+  const [, input] = lastCall(vi.mocked(api.previewSettlement).mock.calls);
+  expect(input?.lines?.[0]).toMatchObject({ hours_played: [2, 3] });
+});

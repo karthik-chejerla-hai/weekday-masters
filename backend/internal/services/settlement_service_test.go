@@ -863,3 +863,95 @@ func TestCountedSettlementWithGuestCompAndPartialExtension(t *testing.T) {
 	}
 	assertBalanced(t)
 }
+
+func TestHourlyLateArrivalWorkedExample(t *testing.T) {
+	f := newSettlementFixture(t, 0, 0)
+	in := SettleInput{SessionID: f.session.ID, SettledBy: f.admin.ID, ExtraHours: ptrFloat(1), ShuttlesPerHour: ptrFloat(0)}
+	for i := 0; i < 6; i++ {
+		hours := []int{1, 2, 3}
+		if i == 5 {
+			hours = []int{2, 3}
+		}
+		in.Lines = append(in.Lines, LineInput{UserID: f.member(t, "player").ID, HoursPlayed: hours})
+	}
+	preview, err := f.settlement.Preview(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if late := preview.Lines[5].AmountCents; late != 883 && late != 884 {
+		t.Fatalf("late arrival owes %d", late)
+	}
+	if preview.Totals.ChargedCents != 8300 {
+		t.Fatal(preview.Totals)
+	}
+	in.ExpectedPreview = preview.Fingerprint
+	record, posted, err := f.settlement.Settle(in)
+	if err != nil || posted.Fingerprint != preview.Fingerprint {
+		t.Fatalf("settle: %v", err)
+	}
+	history, err := f.settlement.SettlementForSession(f.session.ID)
+	if err != nil || len(history.HourBands) != 3 || history.HourBands[0].Heads != 5 || history.HourBands[1].Heads != 6 || history.HourBands[2].Heads != 6 {
+		t.Fatalf("history: %+v %v", history, err)
+	}
+	if _, err = f.settlement.ReverseSettlement(record.ID, "correction", f.admin.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertBalanced(t)
+}
+
+func TestHourlyCountWithEarlyLeaverMiddleGuestAndComp(t *testing.T) {
+	f := newSettlementFixture(t, 4, 400)
+	host := f.member(t, "host")
+	comp := f.member(t, "comp")
+	count := 4
+	in := SettleInput{SessionID: f.session.ID, SettledBy: f.admin.ID, ExtraHours: ptrFloat(2), ActualShuttles: &count, Lines: []LineInput{
+		{UserID: host.ID, HoursPlayed: []int{1, 2}},
+		{UserID: host.ID, GuestName: "Guest", HoursPlayed: []int{2}},
+		{UserID: comp.ID, HoursPlayed: []int{1, 2, 3, 4}, Comped: true},
+	}}
+	record, p, err := f.settlement.Settle(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Hour one costs 3100 split two ways. Hour two costs 3100 split three ways.
+	// The comped player covers neither of their shares, including both extra hours.
+	if got := p.Lines[0].AmountCents; got < 2583 || got > 2584 {
+		t.Fatal(p.Lines)
+	}
+	if got := p.Lines[1].AmountCents; got < 1033 || got > 1034 {
+		t.Fatal(p.Lines)
+	}
+	if p.Lines[2].AmountCents != 0 || p.Totals.ChargedCents-p.Totals.SurplusCents != 11000 {
+		t.Fatal(p.Totals)
+	}
+	for _, hour := range p.HourBands {
+		if hour.ShuttleCents != 100 || hour.ShuttleUnits != 1 {
+			t.Fatal(hour)
+		}
+	}
+	hostBalance, err := f.ledger.BalanceOfUser(host.ID)
+	if err != nil || hostBalance != -p.Totals.ChargedCents {
+		t.Fatalf("host balance after settlement = %d, %v", hostBalance, err)
+	}
+	history, err := f.settlement.SettlementForSession(f.session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range history.Lines {
+		if line.GuestName == "Guest" && (len(line.HoursPlayed) != 1 || line.HoursPlayed[0] != 2) {
+			t.Fatal(line)
+		}
+	}
+	if _, err = f.settlement.ReverseSettlement(record.ID, "correction", f.admin.ID); err != nil {
+		t.Fatal(err)
+	}
+	hostBalance, err = f.ledger.BalanceOfUser(host.ID)
+	if err != nil || hostBalance != 0 {
+		t.Fatalf("host balance after reversal = %d, %v", hostBalance, err)
+	}
+	stock, err := f.ledger.StockPosition(nil)
+	if err != nil || stock.Units != 4 || stock.ValueCents != 400 {
+		t.Fatalf("stock after reversal: %+v %v", stock, err)
+	}
+	assertBalanced(t)
+}
