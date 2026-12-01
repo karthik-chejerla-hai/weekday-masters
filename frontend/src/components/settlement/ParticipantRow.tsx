@@ -21,6 +21,12 @@ interface ParticipantRowProps {
   onRemove: () => void;
 }
 
+/**
+ * One participant on the settlement form, with a checkbox for each hour of the
+ * session. Every hour is ticked by default; the admin unticks the hours a
+ * player missed, whether they arrived late or left early. A row always keeps at
+ * least one hour: dropping a player entirely is what the remove button is for.
+ */
 export default function ParticipantRow({
   line,
   costed,
@@ -29,6 +35,8 @@ export default function ParticipantRow({
   onRemove,
 }: ParticipantRowProps) {
   const isGuest = Boolean(line.guest_name);
+  const label = line.guest_name || line.name;
+  const noHours = line.hours_played.length === 0;
 
   return (
     <li className="flex flex-wrap items-center gap-3 px-3 py-2.5">
@@ -39,6 +47,11 @@ export default function ParticipantRow({
           {isGuest ? line.guest_name : line.name}
         </p>
         {isGuest && <p className="text-xs text-slate-400">guest of {line.name}</p>}
+        {noHours && (
+          <p role="alert" className="text-xs text-red-600">
+            No hours ticked for {label}. Tick an hour or remove {label}.
+          </p>
+        )}
       </div>
 
       <div className="order-last flex w-full flex-wrap gap-3 sm:order-none sm:w-auto">
@@ -46,6 +59,7 @@ export default function ParticipantRow({
           <label key={hour} className="flex items-center gap-1 text-xs text-slate-600">
             <input type="checkbox"
               checked={line.hours_played.includes(hour)}
+              disabled={line.hours_played.length === 1 && line.hours_played.includes(hour)}
               onChange={event => onChange({ ...line, hours_played: event.target.checked
                 ? hours.filter(h => h === hour || line.hours_played.includes(h))
                 : line.hours_played.filter(h => h !== hour) })}
@@ -73,7 +87,7 @@ export default function ParticipantRow({
         type="button"
         onClick={onRemove}
         className="p-1 text-slate-400 hover:text-red-600 rounded"
-        aria-label={`Remove ${line.guest_name || line.name}`}
+        aria-label={`Remove ${label}`}
       >
         <X className="w-4 h-4" />
       </button>

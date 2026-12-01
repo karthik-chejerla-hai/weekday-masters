@@ -1003,3 +1003,52 @@ func TestSettleRefusesTheSameMemberTwice(t *testing.T) {
 }
 
 func ptrInt(v int) *int { return &v }
+
+// Per-hour splits must keep the "at most one cent apart" rule for players who
+// played the same hours, as the single band split did.
+func TestHourlySplitKeepsEqualAttendanceWithinOneCent(t *testing.T) {
+	f := newSettlementFixture(t, 0, 0)
+	for _, extra := range []float64{0, 1, 2} {
+		in := SettleInput{SessionID: f.session.ID, ExtraHours: ptrFloat(extra), ShuttlesPerHour: ptrFloat(0), PerHour: true}
+		hours := []int{1, 2}
+		for h := 3; h <= 2+int(extra); h++ {
+			hours = append(hours, h)
+		}
+		for i := 0; i < 7; i++ {
+			in.Lines = append(in.Lines, LineInput{UserID: f.member(t, "player").ID, HoursPlayed: hours})
+		}
+		preview, err := f.settlement.Preview(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lo, hi := preview.Lines[0].AmountCents, preview.Lines[0].AmountCents
+		for _, line := range preview.Lines {
+			lo, hi = min(lo, line.AmountCents), max(hi, line.AmountCents)
+		}
+		if hi-lo > 1 {
+			t.Fatalf("%v extra hours: charges spread %d cents: %+v", extra, hi-lo, preview.Lines)
+		}
+	}
+}
+
+// Estimated shuttles are shared by time played, like counted ones, not by
+// which hour the rounding happened to put a whole shuttle in.
+func TestHourlyEstimatedShuttlesFollowTime(t *testing.T) {
+	f := newSettlementFixture(t, 10, 1000)
+	stayed := f.member(t, "stayed")
+	left := f.member(t, "left")
+	preview, err := f.settlement.Preview(SettleInput{SessionID: f.session.ID, ShuttlesPerHour: ptrFloat(0.5), Lines: []LineInput{
+		{UserID: stayed.ID, HoursPlayed: []int{1, 2}},
+		{UserID: left.ID, HoursPlayed: []int{1}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One estimated shuttle worth 100 cents over two hours: 50 cents an hour.
+	if got := preview.Lines[1].AmountCents; got != 1525 {
+		t.Fatalf("early leaver pays %d, want 1525 (half of hour one's court and shuttle)", got)
+	}
+	if preview.Totals.ShuttleUnits != 1 || preview.Totals.ShuttleCents != 100 {
+		t.Fatalf("totals: %+v", preview.Totals)
+	}
+}

@@ -65,6 +65,8 @@ function SettlementForm({ sessionId }: { sessionId?: string }) {
   const [baseSlots, setBaseSlots] = useState(0);
   const hours = Array.from({ length: baseSlots + extraHours }, (_, i) => i + 1);
 
+  const hasEmptyRow = lines.some(line => line.hours_played.length === 0);
+
   const input = useMemo<SettlementInput>(
     () => ({
       per_hour: true,
@@ -135,7 +137,9 @@ function SettlementForm({ sessionId }: { sessionId?: string }) {
     }
     setPreview(null);
     setShortfall(null);
-    if (!sessionId || !lines.length || invalidCount) return;
+    // A row with no hours is flagged on the row itself; previewing it would
+    // only return an error that does not say which row is wrong.
+    if (!sessionId || !lines.length || invalidCount || hasEmptyRow) return;
     setError(null);
 
     let active = true;
@@ -155,7 +159,7 @@ function SettlementForm({ sessionId }: { sessionId?: string }) {
       }
     });
     return () => { active = false; };
-  }, [isLoading, sessionId, input, lines.length, invalidCount, countOverride, revision]);
+  }, [isLoading, sessionId, input, lines.length, invalidCount, hasEmptyRow, countOverride, revision]);
 
   const updateLine = (index: number, next: EditableLine) =>
     setLines((current) => current.map((line, i) => (i === index ? next : line)));

@@ -67,12 +67,8 @@ func (s *SettlementService) costHours(id uuid.UUID, r rates, input []LineInput, 
 			return nil, nil, ErrNotSettleable(fmt.Sprintf("Select at least one player for hour %d.", i+1))
 		}
 		h.TotalCents = h.CourtCents + h.ShuttleCents
-		shares, err := splitBand(keys[i], h.TotalCents, lines, present)
-		if err != nil {
+		if err := splitHour(id, keys[i], h.TotalCents, lines, present, amounts); err != nil {
 			return nil, nil, err
-		}
-		for _, share := range shares {
-			amounts[share.lineIndex] += share.amount
 		}
 		band := p.Bands[groups[i]]
 		band.ShuttleUnits += h.ShuttleUnits
@@ -89,6 +85,36 @@ func (s *SettlementService) costHours(id uuid.UUID, r rates, input []LineInput, 
 	p.Totals.ShuttleUnits = units
 	p.StockAfter = StockView{Units: after.Units, AmountCents: after.ValueCents}
 	return s.finishCost(id, r, p, lines, amounts)
+}
+
+// splitHour adds one hour's cost to the running amounts of the lines present.
+// The leftover cents go to the lowest running totals, so players who played the
+// same hours end at most one cent apart, as a single band split would leave them.
+func splitHour(sessionID, seed uuid.UUID, total int64, lines []LineInput, present func(LineInput) bool, amounts []int64) error {
+	var indexes []int
+	var participants []uuid.UUID
+	var running []int64
+	for i, line := range lines {
+		if !present(line) {
+			continue
+		}
+		// A member and each of their guests are separate heads, so each line
+		// needs its own identity even when the account is shared.
+		indexes = append(indexes, i)
+		participants = append(participants, uuid.NewSHA1(sessionID, []byte(fmt.Sprintf("%s|%s|%d", line.UserID, line.GuestName, i))))
+		running = append(running, amounts[i])
+	}
+	if len(participants) == 0 || total == 0 {
+		return nil
+	}
+	shares, err := money.SplitBalanced(total, participants, running, seed)
+	if err != nil {
+		return err
+	}
+	for j, share := range shares {
+		amounts[indexes[j]] += share.AmountCents
+	}
+	return nil
 }
 
 // hourlyAttendance also expands RSVP defaults and lines from older clients.
@@ -124,9 +150,11 @@ func hourlyAttendance(input []LineInput, baseSlots, slots int) ([]LineInput, err
 	return lines, nil
 }
 
-// Counted shuttles have one physical stock movement. Allocate their value
-// by duration, even when there are fewer shuttles than hours. Estimated
-// shuttles instead carry value only in the slots that used them.
+// Shuttles have one physical stock movement. Their value is allocated by
+// duration, whether the count was entered or estimated: an estimate rounds to
+// whole shuttles, and charging by where the rounding put them would make an
+// early leaver and a late arrival pay different shuttle shares for the same
+// time. Estimated per-hour units stay as display figures only.
 func allocateHourShuttles(hours []BandView, keys []uuid.UUID, durations []int, id uuid.UUID, units int, value int64, counted bool) error {
 	if units == 0 {
 		for i := range hours {
@@ -136,14 +164,10 @@ func allocateHourShuttles(hours []BandView, keys []uuid.UUID, durations []int, i
 	}
 	var allocationKeys []uuid.UUID
 	var weights, indices []int
-	for i, hour := range hours {
-		weight := hour.ShuttleUnits
-		if counted {
-			weight = durations[i]
-		}
-		if weight > 0 {
+	for i := range hours {
+		if weight := durations[i]; weight > 0 {
 			allocationKeys = append(allocationKeys, keys[i])
-			weights = append(weights, weight)
+			weights = append(weights, durations[i])
 			indices = append(indices, i)
 		}
 	}
