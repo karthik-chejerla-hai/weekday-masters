@@ -17,3 +17,19 @@ it('shows hourly shuttle value shares without inventing per-hour shuttle counts'
   expect(screen.getByText('left early')).toBeInTheDocument();
   expect(screen.queryByText(/0 shuttles/)).not.toBeInTheDocument();
 });
+
+it('shows the payer on each guest charge and totals charges by member ID', () => {
+  const preview = expenseFixture().settlement;
+  const [host, otherMember] = preview.lines;
+  preview.lines = [
+    { ...host, amount_cents: 3878 },
+    { ...otherMember, name: host.name, amount_cents: 3878 },
+    { ...host, guest_name: 'Sam', amount_cents: 3877 },
+  ];
+  render(<SettlementBreakdown preview={preview} />);
+
+  const guestRow = screen.getByText('(for guest Sam)').closest('li');
+  expect(guestRow).toHaveTextContent('Priya (for guest Sam)');
+  expect(guestRow).toHaveTextContent('$38.77');
+  expect(screen.getByText('Total charge for Priya').closest('li')).toHaveTextContent('$77.55');
+});

@@ -37,17 +37,14 @@ export default function ParticipantRow({
   onChange,
   onRemove,
 }: ParticipantRowProps) {
-  const isGuest = Boolean(line.guest_name);
-
   return (
     <li className="flex items-center gap-3 px-3 py-2.5">
-      <Avatar src={line.profile_picture} name={line.guest_name || line.name} size="sm" />
+      <Avatar src={line.profile_picture} name={line.name} size="sm" />
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-slate-800">
-          {isGuest ? line.guest_name : line.name}
+        <p className="break-words text-sm font-medium text-slate-800">
+          {line.name}{line.guest_name && <span className="text-xs font-normal text-slate-600"> (for guest {line.guest_name})</span>}
         </p>
-        {isGuest && <p className="text-xs text-slate-400">guest of {line.name}</p>}
       </div>
 
       {hasExtraHour && (

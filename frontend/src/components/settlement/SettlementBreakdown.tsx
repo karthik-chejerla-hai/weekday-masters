@@ -18,6 +18,14 @@ export default function SettlementBreakdown({ preview, rates, showRates }: Settl
   const { bands, totals, lines } = preview;
   const consumed = totals.court_cents + totals.shuttle_cents;
 
+  const chargesByMember = new Map<string, { name?: string; cents: number; hasGuest: boolean }>();
+  for (const line of lines) {
+    const charge = chargesByMember.get(line.user_id) ?? { name: line.name, cents: 0, hasGuest: false };
+    charge.cents += line.amount_cents;
+    charge.hasGuest ||= Boolean(line.guest_name);
+    chargesByMember.set(line.user_id, charge);
+  }
+
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
@@ -41,15 +49,8 @@ export default function SettlementBreakdown({ preview, rates, showRates }: Settl
       <ul className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
         {lines.map((line, i) => (
           <li key={`${line.user_id}-${line.guest_name ?? ''}-${i}`} className="flex items-center gap-3 px-4 py-2.5">
-            <span className="flex-1 truncate text-sm text-slate-800">
-              {line.guest_name ? (
-                <>
-                  {line.guest_name}
-                  <span className="ml-2 text-xs text-slate-400">guest of {line.name}</span>
-                </>
-              ) : (
-                line.name
-              )}
+            <span className="min-w-0 flex-1 break-words text-sm text-slate-800">
+              {line.name}{line.guest_name && <span className="text-slate-600"> (for guest {line.guest_name})</span>}
             </span>
 
             {!line.in_extra && bands.extra && (
@@ -60,6 +61,12 @@ export default function SettlementBreakdown({ preview, rates, showRates }: Settl
             <span className="text-sm font-medium text-slate-700 tabular-nums">
               {formatCents(line.amount_cents)}
             </span>
+          </li>
+        ))}
+        {Array.from(chargesByMember).filter(([, charge]) => charge.hasGuest).map(([userId, charge]) => (
+          <li key={userId} className="flex justify-between gap-3 px-4 py-2.5 text-sm font-semibold text-slate-900">
+            <span>Total charge for {charge.name}</span>
+            <span className="tabular-nums">{formatCents(charge.cents)}</span>
           </li>
         ))}
       </ul>
