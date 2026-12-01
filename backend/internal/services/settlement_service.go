@@ -56,6 +56,12 @@ type SettleInput struct {
 	ShuttlesPerHour *float64
 	Lines           []LineInput
 	SettledBy       uuid.UUID
+
+	// expenseForm marks a settlement from the simple expense form, which also
+	// requires a finished session and approved members at posting time. The
+	// advanced form applies the same rules with or without a shuttle count, so
+	// what it previews is what it can post.
+	expenseForm bool
 }
 
 // BandView is what one band of the night cost and how it was shared.
@@ -444,7 +450,15 @@ func countHeads(lines []LineInput, in func(LineInput) bool) int {
 }
 
 func validateLines(lines []LineInput, hasExtra bool) error {
+	members := make(map[uuid.UUID]bool, len(lines))
 	for _, line := range lines {
+		// A member's own line appears once; each guest is a separate line.
+		if line.GuestName == "" {
+			if members[line.UserID] {
+				return ErrNotSettleable("Each member can appear only once. Add a guest instead.")
+			}
+			members[line.UserID] = true
+		}
 		if line.UserID == uuid.Nil {
 			return ErrNotSettleable("Every line must belong to a member.")
 		}
@@ -564,7 +578,7 @@ func (s *SettlementService) Settle(in SettleInput) (*models.Settlement, *Settlem
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("kind != ? OR user_id IN ?", models.AccountKindPlayer, ids).Order("id").Find(&accounts).Error; err != nil {
 			return err
 		}
-		if in.ActualShuttles != nil {
+		if in.expenseForm {
 			if session.EndsAt == nil || !session.EndsAt.Before(utils.NowInSydney()) {
 				return ErrNotSettleable("This session has not finished yet.")
 			}

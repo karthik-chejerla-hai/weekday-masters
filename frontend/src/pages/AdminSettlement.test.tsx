@@ -279,3 +279,27 @@ it('records a late arrival in hours 2 and 3', async () => {
   const [, input] = lastCall(vi.mocked(api.previewSettlement).mock.calls);
   expect(input?.lines?.[0]).toMatchObject({ hours_played: [2, 3] });
 });
+
+it('treats retyping the estimate as no override, and resets the count when the hours change', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const field = await screen.findByRole('spinbutton', { name: 'Shuttles used' });
+  expect(field).toHaveValue(10);
+
+  await user.clear(field);
+  await user.type(field, '7');
+  await waitFor(() => expect(api.previewSettlement).toHaveBeenLastCalledWith('s1', expect.objectContaining({ actual_shuttles: 7 })));
+
+  // Typing the estimate back is the estimate, not a count that happens to match it.
+  await user.clear(field);
+  await user.type(field, '10');
+  await waitFor(() => expect(api.previewSettlement).toHaveBeenLastCalledWith('s1', expect.not.objectContaining({ actual_shuttles: expect.anything() })));
+
+  await user.clear(field);
+  await user.type(field, '7');
+  await waitFor(() => expect(api.previewSettlement).toHaveBeenLastCalledWith('s1', expect.objectContaining({ actual_shuttles: 7 })));
+  // A new session length has a new estimate, so a count typed against the old one is cleared.
+  await user.selectOptions(screen.getByLabelText('Did you play on?'), '1');
+  await waitFor(() => expect(api.previewSettlement).toHaveBeenLastCalledWith('s1', expect.objectContaining({ extra_hours: 1 })));
+  expect(vi.mocked(api.previewSettlement).mock.lastCall?.[1]).not.toHaveProperty('actual_shuttles');
+});

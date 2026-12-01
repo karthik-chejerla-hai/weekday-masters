@@ -104,7 +104,7 @@ func (h *SettlementHandler) PreviewSettlement(c *gin.Context) {
 	var req settlementRequest
 	// A bare GET-style preview with no body is valid: it returns the default.
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
-		c.JSON(http.StatusBadRequest, gin.H{"code": "bad_request", "message": "Invalid settlement input. Enter a whole shuttle count from 0 to 200."})
+		c.JSON(http.StatusBadRequest, gin.H{"code": "bad_request", "message": "Invalid settlement input."})
 		return
 	}
 
@@ -138,7 +138,7 @@ func (h *SettlementHandler) SettleSession(c *gin.Context) {
 
 	var req settlementRequest
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
-		c.JSON(http.StatusBadRequest, gin.H{"code": "bad_request", "message": "Invalid settlement input. Enter a whole shuttle count from 0 to 200."})
+		c.JSON(http.StatusBadRequest, gin.H{"code": "bad_request", "message": "Invalid settlement input."})
 		return
 	}
 
