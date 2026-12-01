@@ -62,7 +62,7 @@ func (s *ExpenseService) input(id uuid.UUID, in ExpenseInput, actor *models.User
 		return SettleInput{}, ErrNotSettleable("This session has guests. Use the advanced settlement form to include their charges.")
 	}
 	base, extra := 2.0, float64(in.TotalHours-2)
-	result := SettleInput{SessionID: id, SettledBy: actor.ID, BaseHours: &base, ExtraHours: &extra, ActualShuttles: in.ShuttlesUsed, ExpectedPreview: in.ExpectedPreview}
+	result := SettleInput{SessionID: id, SettledBy: actor.ID, BaseHours: &base, ExtraHours: &extra, ActualShuttles: in.ShuttlesUsed, ExpectedPreview: in.ExpectedPreview, expenseForm: true}
 	ids := append([]uuid.UUID(nil), in.ParticipantIDs...)
 	if in.ParticipantIDs == nil {
 		var rsvps []models.RSVP

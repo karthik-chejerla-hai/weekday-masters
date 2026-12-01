@@ -257,6 +257,9 @@ function SettlementForm({ sessionId }: { sessionId?: string }) {
           onChange={(e) => {
             const hours = Number(e.target.value);
             setExtraHours(hours);
+            // The estimate depends on the session length, so a count typed
+            // against the old length is cleared rather than kept silently.
+            setCountOverride(null);
             // Ticking everyone in by default when an extension is added is the
             // common case; the admin unticks whoever went home.
             setLines((current) => current.map((line) => ({ ...line, in_extra: hours > 0 })));
@@ -269,7 +272,12 @@ function SettlementForm({ sessionId }: { sessionId?: string }) {
         <label className="label" htmlFor="shuttles-used">Shuttles used</label>
         <input id="shuttles-used" className="input" type="number" min="0" max="200" step="1"
           value={countOverride ?? estimatedCount} aria-invalid={invalidCount}
-          onChange={event => setCountOverride(event.target.value)} />
+          onChange={event => {
+            // Typing the estimate back means "use the estimate": the counted
+            // path costs differently, so an unchanged number must not switch to it.
+            const value = event.target.value;
+            setCountOverride(value === String(estimatedCount) ? null : value);
+          }} />
         {invalidCount && <p role="alert">Enter a whole shuttle count from 0 to 200.</p>}
       </div>
 
