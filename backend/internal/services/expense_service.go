@@ -107,9 +107,13 @@ func (s *ExpenseService) input(id uuid.UUID, in ExpenseInput, actor *models.User
 	return result, validateExpenseMembers(database.DB, result.Lines)
 }
 func validateExpenseMembers(db *gorm.DB, lines []LineInput) error {
+	unique := make(map[uuid.UUID]bool, len(lines))
 	ids := make([]uuid.UUID, 0, len(lines))
 	for _, line := range lines {
-		ids = append(ids, line.UserID)
+		if !unique[line.UserID] {
+			ids = append(ids, line.UserID)
+			unique[line.UserID] = true
+		}
 	}
 	var count int64
 	if err := db.Model(&models.User{}).Where("id IN ? AND membership_status = ?", ids, models.MembershipApproved).Count(&count).Error; err != nil {

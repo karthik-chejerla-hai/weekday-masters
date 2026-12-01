@@ -829,3 +829,37 @@ func TestSettleWorksWithoutANotifier(t *testing.T) {
 	}
 	assertBalanced(t)
 }
+
+func TestCountedSettlementWithGuestCompAndPartialExtension(t *testing.T) {
+	f := newSettlementFixture(t, 10, 1200)
+	host := f.member(t, "host")
+	comp := f.member(t, "comp")
+	count := 5
+	input := SettleInput{SessionID: f.session.ID, SettledBy: f.admin.ID, ActualShuttles: &count, ExtraHours: ptrFloat(2),
+		Lines: []LineInput{
+			{UserID: host.ID, InBase: true},
+			{UserID: host.ID, GuestName: "Guest", InBase: true, InExtra: true},
+			{UserID: comp.ID, InBase: true, InExtra: true, Comped: true},
+		}}
+	preview, err := f.settlement.Preview(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.ExpectedPreview = preview.Fingerprint
+	record, posted, err := f.settlement.Settle(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.ActualShuttles == nil || *record.ActualShuttles != count || preview.Fingerprint != posted.Fingerprint {
+		t.Fatalf("posted count or preview changed: %+v", record)
+	}
+	// Base: 6300 / 3. Extension: 4900 / 2. The club covers one full share.
+	if posted.Lines[0].AmountCents != 2100 || posted.Lines[1].AmountCents != 4550 || posted.Lines[2].AmountCents != 0 || posted.Totals.SurplusCents != -4550 {
+		t.Fatalf("unexpected charges: %+v", posted)
+	}
+	stock, err := f.ledger.StockPosition(nil)
+	if err != nil || stock.Units != 5 || stock.ValueCents != 600 {
+		t.Fatalf("stock: %+v, %v", stock, err)
+	}
+	assertBalanced(t)
+}

@@ -382,10 +382,12 @@ export interface SettlementRates {
 }
 
 export interface SettlementInput extends Partial<SettlementRates> {
+  expected_preview?: string;
   lines?: Array<Omit<ChargeLine, 'amount_cents' | 'name'>>;
 }
 
 export interface SettlementPreview {
+  fingerprint?: string;
   bands: { base: SettlementBand; extra: SettlementBand | null };
   totals: {
     court_cents: number;

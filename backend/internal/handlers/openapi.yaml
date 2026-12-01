@@ -3997,6 +3997,8 @@ components:
         extra_hours: { type: number }
         extra_rate_cents: { type: integer, format: int64 }
         shuttles_per_hour: { type: number }
+        actual_shuttles: { type: integer, minimum: 0, maximum: 200, description: Count for the whole session. Omit to estimate from the hourly rate. }
+        expected_preview: { type: string, description: Fingerprint of the preview approved by the admin. }
         lines:
           type: array
           items:

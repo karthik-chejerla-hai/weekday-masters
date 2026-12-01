@@ -1,6 +1,7 @@
 package models
 
 import (
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -65,10 +66,18 @@ func (s *Settlement) BeforeCreate(tx *gorm.DB) error {
 // IsLive reports whether this settlement still stands.
 func (s *Settlement) IsLive() bool { return s.ReversedAt == nil }
 
+// HourHundredths converts a duration to the precision stored in the settlement snapshot.
+func HourHundredths(hours float64) int { return int(math.Round(hours * 100)) }
+
+func CountedCourtCents(hours float64, rate int64) int64 {
+	duration := int64(HourHundredths(hours))
+	return rate/100*duration + rate%100*duration/100
+}
+
 // CourtCents is what the venue was charged for, across both bands.
 func (s *Settlement) CourtCents() int64 {
 	if s.ActualShuttles != nil {
-		return int64(s.BaseHours)*s.BaseRateCents + int64(s.ExtraHours)*s.ExtraRateCents
+		return CountedCourtCents(s.BaseHours, s.BaseRateCents) + CountedCourtCents(s.ExtraHours, s.ExtraRateCents)
 	}
 	base := int64(s.BaseHours * float64(s.BaseRateCents))
 	extra := int64(s.ExtraHours * float64(s.ExtraRateCents))
