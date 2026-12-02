@@ -31,9 +31,10 @@ type Settlement struct {
 	ExtraRateCents  int64   `gorm:"not null;default:0" json:"extra_rate_cents"`
 	ShuttlesPerHour float64 `gorm:"type:numeric(4,2);not null" json:"shuttles_per_hour"`
 
-	// ActualShuttles is set for expenses using a counted whole-session quantity.
-	// Units are recorded once on the base band; value is allocated by hours.
-	ActualShuttles *int `json:"actual_shuttles,omitempty"`
+	// HourBands preserves the hourly split shown at confirmation. Older
+	// settlements and simple expenses carry only the band summaries.
+	HourBands      []SettlementHour `gorm:"type:jsonb;serializer:json" json:"hour_bands,omitempty"`
+	ActualShuttles *int             `json:"actual_shuttles,omitempty"`
 
 	// What the shuttles consumed by each band were actually worth, valued from
 	// stock at the moment of settlement.
@@ -76,7 +77,7 @@ func CountedCourtCents(hours float64, rate int64) int64 {
 
 // CourtCents is what the venue was charged for, across both bands.
 func (s *Settlement) CourtCents() int64 {
-	if s.ActualShuttles != nil {
+	if s.ActualShuttles != nil || len(s.HourBands) > 0 {
 		return CountedCourtCents(s.BaseHours, s.BaseRateCents) + CountedCourtCents(s.ExtraHours, s.ExtraRateCents)
 	}
 	base := int64(s.BaseHours * float64(s.BaseRateCents))
@@ -104,9 +105,10 @@ type ChargeLine struct {
 	UserID       uuid.UUID `gorm:"type:uuid;not null;index" json:"user_id"`
 	GuestName    string    `gorm:"size:255" json:"guest_name,omitempty"`
 
-	InBase  bool `gorm:"not null;default:true" json:"in_base"`
-	InExtra bool `gorm:"not null;default:false" json:"in_extra"`
-	Comped  bool `gorm:"not null;default:false" json:"comped"`
+	HoursPlayed []int `gorm:"type:jsonb;serializer:json" json:"hours_played,omitempty"`
+	InBase      bool  `gorm:"not null" json:"in_base"`
+	InExtra     bool  `gorm:"not null;default:false" json:"in_extra"`
+	Comped      bool  `gorm:"not null;default:false" json:"comped"`
 
 	AmountCents int64     `gorm:"not null;default:0" json:"amount_cents"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -123,3 +125,12 @@ func (l *ChargeLine) BeforeCreate(tx *gorm.DB) error {
 
 // IsGuest reports whether this line is a guest rather than the member themselves.
 func (l *ChargeLine) IsGuest() bool { return l.GuestName != "" }
+
+type SettlementHour struct {
+	Hours        float64 `json:"hours"`
+	CourtCents   int64   `json:"court_cents"`
+	ShuttleUnits int     `json:"shuttle_units"`
+	ShuttleCents int64   `json:"shuttle_cents"`
+	TotalCents   int64   `json:"total_cents"`
+	Heads        int     `json:"heads"`
+}

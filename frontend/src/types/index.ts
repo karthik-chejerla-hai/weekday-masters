@@ -363,6 +363,7 @@ export interface SettlementBand {
 }
 
 export interface ChargeLine {
+  hours_played?: number[];
   user_id: string;
   name?: string;
   guest_name?: string;
@@ -382,11 +383,13 @@ export interface SettlementRates {
 }
 
 export interface SettlementInput extends Partial<SettlementRates> {
+  per_hour?: boolean;
   expected_preview?: string;
   lines?: Array<Omit<ChargeLine, 'amount_cents' | 'name'>>;
 }
 
 export interface SettlementPreview {
+  hour_bands?: SettlementBand[];
   fingerprint?: string;
   bands: { base: SettlementBand; extra: SettlementBand | null };
   totals: {

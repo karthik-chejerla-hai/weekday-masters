@@ -14,6 +14,7 @@ it('shows hourly shuttle value shares without inventing per-hour shuttle counts'
   expect(screen.getByText(/2h court.*shuttle share \$22.22/)).toBeInTheDocument();
   expect(screen.getByText(/1h court.*shuttle share \$11.11/)).toBeInTheDocument();
   expect(screen.getByText(/8 shuttles counted for the whole session/)).toBeInTheDocument();
-  expect(screen.getByText('left early')).toBeInTheDocument();
+  const guestOrMember = screen.getByText('$41.11').closest('li');
+  expect(guestOrMember).toHaveTextContent('Standard hours');
   expect(screen.queryByText(/0 shuttles/)).not.toBeInTheDocument();
 });

@@ -22,8 +22,12 @@ export default function SettlementBreakdown({ preview, rates, showRates, actualS
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
-        <BandRow label="Standard hours" band={bands.base} actualCount={actualShuttles !== undefined} />
-        {bands.extra && <BandRow label="Extra hour" band={bands.extra} actualCount={actualShuttles !== undefined} />}
+        {preview.hour_bands ? preview.hour_bands.map((band, index) => (
+          <BandRow key={index} label={`Hour ${index + 1}`} band={band} actualCount={actualShuttles !== undefined} />
+        )) : <>
+          <BandRow label="Standard hours" band={bands.base} actualCount={actualShuttles !== undefined} />
+          {bands.extra && <BandRow label="Extra hour" band={bands.extra} actualCount={actualShuttles !== undefined} />}
+        </>}
 
         <div className="flex items-baseline justify-between px-4 py-3">
           <span className="text-sm font-semibold text-slate-900">Total</span>
@@ -57,8 +61,10 @@ export default function SettlementBreakdown({ preview, rates, showRates, actualS
               )}
             </span>
 
-            {!line.in_extra && bands.extra && (
-              <span className="text-xs text-slate-400">left early</span>
+            {(line.hours_played || bands.extra) && (
+              <span className="text-xs text-slate-400">{line.hours_played
+                ? `Hours ${line.hours_played.join(', ')}`
+                : [line.in_base && 'Standard hours', line.in_extra && 'Extra hours'].filter(Boolean).join(' + ')}</span>
             )}
             {line.comped && <span className="text-xs text-primary-600">comped</span>}
 

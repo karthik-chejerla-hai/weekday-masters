@@ -271,6 +271,15 @@ it('retains the RSVP list when the initial estimate exceeds stock', async () => 
   expect(screen.queryByRole('button', { name: 'Record' })).not.toBeInTheDocument();
 });
 
+it('records a late arrival in hours 2 and 3', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  await user.selectOptions(await screen.findByLabelText('Did you play on?'), '1');
+  await user.click(participants().getAllByLabelText('Hour 1')[0]);
+  const [, input] = lastCall(vi.mocked(api.previewSettlement).mock.calls);
+  expect(input?.lines?.[0]).toMatchObject({ hours_played: [2, 3] });
+});
+
 it('treats retyping the estimate as no override, and resets the count when the hours change', async () => {
   const user = userEvent.setup();
   renderPage();
@@ -293,4 +302,31 @@ it('treats retyping the estimate as no override, and resets the count when the h
   await user.selectOptions(screen.getByLabelText('Did you play on?'), '1');
   await waitFor(() => expect(api.previewSettlement).toHaveBeenLastCalledWith('s1', expect.objectContaining({ extra_hours: 1 })));
   expect(vi.mocked(api.previewSettlement).mock.lastCall?.[1]).not.toHaveProperty('actual_shuttles');
+});
+
+it('never sends a row with no hours, and names the row that needs fixing', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  await user.selectOptions(await screen.findByLabelText('Did you play on?'), '2');
+  const firstRow = () => participants().getAllByRole('listitem')[0];
+  const hour = (n: number) => within(firstRow()).getByLabelText(`Hour ${n}`);
+  await user.click(hour(1));
+  await user.click(hour(2));
+  await user.click(hour(3));
+  // The last ticked hour cannot be unticked; removing the player is the way to drop them.
+  expect(hour(4)).toBeChecked();
+  expect(hour(4)).toBeDisabled();
+
+  // Shortening the session empties a row that only played the dropped hour.
+  vi.mocked(api.previewSettlement).mockClear();
+  await user.selectOptions(screen.getByLabelText('Did you play on?'), '1');
+  expect(within(firstRow()).getByRole('alert')).toHaveTextContent(/Tick an hour or remove/);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  for (const [, input] of vi.mocked(api.previewSettlement).mock.calls) {
+    expect(input?.lines?.every(line => (line.hours_played?.length ?? 0) > 0)).toBe(true);
+  }
+  expect(screen.getByRole('button', { name: /^Settle/ })).toBeDisabled();
+
+  await user.click(hour(1));
+  await waitFor(() => expect(within(firstRow()).queryByRole('alert')).not.toBeInTheDocument());
 });
