@@ -18,3 +18,43 @@ it('shows hourly shuttle value shares without inventing per-hour shuttle counts'
   expect(guestOrMember).toHaveTextContent('Standard hours');
   expect(screen.queryByText(/0 shuttles/)).not.toBeInTheDocument();
 });
+
+it('puts each member total under that member\'s own lines, not as an extra list item', () => {
+  const preview = expenseFixture().settlement;
+  const [host, otherMember] = preview.lines;
+  // Two different members who share a display name, each bringing a guest.
+  preview.lines = [
+    { ...host, amount_cents: 1000 },
+    { ...otherMember, name: host.name, amount_cents: 1000 },
+    { ...host, guest_name: 'Sam', amount_cents: 1000 },
+    { ...otherMember, name: host.name, guest_name: 'Tom', amount_cents: 1100 },
+  ];
+  render(<SettlementBreakdown preview={preview} />);
+
+  const lists = screen.getAllByRole('list');
+  const charges = lists[lists.length - 1];
+  const items = Array.from(charges.querySelectorAll(':scope > li'));
+  expect(items).toHaveLength(4);
+  expect(items[2]).toHaveTextContent('(for guest Sam)');
+  expect(items[2]).toHaveTextContent('Total charge for Priya$20.00');
+  expect(items[3]).toHaveTextContent('(for guest Tom)');
+  expect(items[3]).toHaveTextContent('Total charge for Priya$21.00');
+  expect(items[0]).not.toHaveTextContent('Total charge');
+  expect(items[1]).not.toHaveTextContent('Total charge');
+});
+
+it('shows the member charged on each guest line and totals charges by member ID', () => {
+  const preview = expenseFixture().settlement;
+  const [host, otherMember] = preview.lines;
+  preview.lines = [
+    { ...host, amount_cents: 3878 },
+    { ...otherMember, name: host.name, amount_cents: 3878 },
+    { ...host, guest_name: 'Sam', amount_cents: 3877 },
+  ];
+  render(<SettlementBreakdown preview={preview} />);
+
+  const guestRow = screen.getByText('(for guest Sam)').closest('li');
+  expect(guestRow).toHaveTextContent('Priya (for guest Sam)');
+  expect(guestRow).toHaveTextContent('$38.77');
+  expect(screen.getByText('Total charge for Priya').closest('li')).toHaveTextContent('$77.55');
+});

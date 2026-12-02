@@ -34,19 +34,17 @@ export default function ParticipantRow({
   onChange,
   onRemove,
 }: ParticipantRowProps) {
-  const isGuest = Boolean(line.guest_name);
   const label = line.guest_name || line.name;
   const noHours = line.hours_played.length === 0;
 
   return (
     <li className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-      <Avatar src={line.profile_picture} name={line.guest_name || line.name} size="sm" />
+      <Avatar src={line.profile_picture} name={line.name} size="sm" />
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-slate-800">
-          {isGuest ? line.guest_name : line.name}
+        <p className="break-words text-sm font-medium text-slate-800">
+          {line.name}{line.guest_name && <span className="text-xs font-normal text-slate-600"> (for guest {line.guest_name})</span>}
         </p>
-        {isGuest && <p className="text-xs text-slate-400">guest of {line.name}</p>}
         {noHours && (
           <p role="alert" className="text-xs text-red-600">
             No hours ticked for {label}. Tick an hour or remove {label}.

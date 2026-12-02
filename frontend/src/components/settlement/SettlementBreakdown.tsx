@@ -19,6 +19,23 @@ export default function SettlementBreakdown({ preview, rates, showRates, actualS
   const { bands, totals, lines } = preview;
   const consumed = totals.court_cents + totals.shuttle_cents;
 
+  // A guest's charge lands on the host's account, so a host who brought a guest
+  // gets a total that includes it. It sits on that member's last line, which
+  // keeps two members with the same display name apart and keeps the list one
+  // item per charge line.
+  const chargesByMember = new Map<string, { cents: number; hasGuest: boolean; lastIndex: number }>();
+  lines.forEach((line, i) => {
+    const charge = chargesByMember.get(line.user_id) ?? { cents: 0, hasGuest: false, lastIndex: i };
+    charge.cents += line.amount_cents;
+    charge.hasGuest ||= Boolean(line.guest_name);
+    charge.lastIndex = i;
+    chargesByMember.set(line.user_id, charge);
+  });
+  const memberTotalAt = (i: number) => {
+    const charge = chargesByMember.get(lines[i].user_id);
+    return charge?.hasGuest && charge.lastIndex === i ? charge.cents : null;
+  };
+
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
@@ -48,31 +65,35 @@ export default function SettlementBreakdown({ preview, rates, showRates, actualS
       )}
 
       <ul className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
-        {lines.map((line, i) => (
-          <li key={`${line.user_id}-${line.guest_name ?? ''}-${i}`} className="flex items-center gap-3 px-4 py-2.5">
-            <span className="flex-1 truncate text-sm text-slate-800">
-              {line.guest_name ? (
-                <>
-                  {line.guest_name}
-                  <span className="ml-2 text-xs text-slate-400">guest of {line.name}</span>
-                </>
-              ) : (
-                line.name
+        {lines.map((line, i) => {
+          const memberTotal = memberTotalAt(i);
+          return (
+            <li key={`${line.user_id}-${line.guest_name ?? ''}-${i}`} className="px-4 py-2.5">
+              <div className="flex items-center gap-3">
+                <span className="min-w-0 flex-1 break-words text-sm text-slate-800">
+                  {line.name}{line.guest_name && <span className="text-slate-600"> (for guest {line.guest_name})</span>}
+                </span>
+
+                {(line.hours_played || bands.extra) && (
+                  <span className="text-xs text-slate-400">{line.hours_played
+                    ? `Hours ${line.hours_played.join(', ')}`
+                    : [line.in_base && 'Standard hours', line.in_extra && 'Extra hours'].filter(Boolean).join(' + ')}</span>
+                )}
+                {line.comped && <span className="text-xs text-primary-600">comped</span>}
+
+                <span className="text-sm font-medium text-slate-700 tabular-nums">
+                  {formatCents(line.amount_cents)}
+                </span>
+              </div>
+              {memberTotal !== null && (
+                <div className="mt-1 flex justify-between gap-3 text-sm font-semibold text-slate-900">
+                  <span>Total charge for {line.name}</span>
+                  <span className="tabular-nums">{formatCents(memberTotal)}</span>
+                </div>
               )}
-            </span>
-
-            {(line.hours_played || bands.extra) && (
-              <span className="text-xs text-slate-400">{line.hours_played
-                ? `Hours ${line.hours_played.join(', ')}`
-                : [line.in_base && 'Standard hours', line.in_extra && 'Extra hours'].filter(Boolean).join(' + ')}</span>
-            )}
-            {line.comped && <span className="text-xs text-primary-600">comped</span>}
-
-            <span className="text-sm font-medium text-slate-700 tabular-nums">
-              {formatCents(line.amount_cents)}
-            </span>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
 
       {showRates && rates && (
