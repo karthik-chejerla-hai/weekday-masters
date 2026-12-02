@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -24,6 +26,8 @@ func NewSettlementHandler(settlementService *services.SettlementService) *Settle
 // fill in the rest, and an admin setting the extra hours to zero explicitly is a
 // different statement from omitting them.
 type settlementRequest struct {
+	ActualShuttles  *int     `json:"actual_shuttles"`
+	ExpectedPreview string   `json:"expected_preview"`
 	BaseHours       *float64 `json:"base_hours"`
 	BaseRateCents   *int64   `json:"base_rate_cents"`
 	ExtraHours      *float64 `json:"extra_hours"`
@@ -41,6 +45,8 @@ type settlementRequest struct {
 func (r settlementRequest) toInput(sessionID, settledBy uuid.UUID) (services.SettleInput, error) {
 	in := services.SettleInput{
 		SessionID:       sessionID,
+		ActualShuttles:  r.ActualShuttles,
+		ExpectedPreview: r.ExpectedPreview,
 		BaseHours:       r.BaseHours,
 		BaseRateCents:   r.BaseRateCents,
 		ExtraHours:      r.ExtraHours,
@@ -93,7 +99,10 @@ func (h *SettlementHandler) PreviewSettlement(c *gin.Context) {
 
 	var req settlementRequest
 	// A bare GET-style preview with no body is valid: it returns the default.
-	_ = c.ShouldBindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"code": "bad_request", "message": "Invalid settlement input."})
+		return
+	}
 
 	input, err := req.toInput(sessionID, admin.ID)
 	if err != nil {
@@ -124,7 +133,10 @@ func (h *SettlementHandler) SettleSession(c *gin.Context) {
 	}
 
 	var req settlementRequest
-	_ = c.ShouldBindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"code": "bad_request", "message": "Invalid settlement input."})
+		return
+	}
 
 	input, err := req.toInput(sessionID, admin.ID)
 	if err != nil {
@@ -162,7 +174,10 @@ func (h *SettlementHandler) ReverseSettlement(c *gin.Context) {
 	}
 
 	var req reverseRequest
-	_ = c.ShouldBindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"code": "bad_request", "message": "Invalid reversal input."})
+		return
+	}
 
 	txn, err := h.settlementService.ReverseSettlement(settlementID, req.Description, admin.ID)
 	if err != nil {

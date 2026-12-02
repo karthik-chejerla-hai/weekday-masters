@@ -54,6 +54,12 @@ type SettleInput struct {
 	ShuttlesPerHour *float64
 	Lines           []LineInput
 	SettledBy       uuid.UUID
+
+	// expenseForm marks a settlement from the simple expense form, which also
+	// requires a finished session and approved members at posting time. The
+	// advanced form applies the same rules with or without a shuttle count, so
+	// what it previews is what it can post.
+	expenseForm bool
 }
 
 // BandView is what one band of the night cost and how it was shared.
@@ -113,13 +119,13 @@ type rates struct {
 
 func (r rates) baseCourtCents() int64 {
 	if r.actualShuttles != nil {
-		return int64(r.baseHours) * r.baseRateCents
+		return models.CountedCourtCents(r.baseHours, r.baseRateCents)
 	}
 	return int64(r.baseHours * float64(r.baseRateCents))
 }
 func (r rates) extraCourtCents() int64 {
 	if r.actualShuttles != nil {
-		return int64(r.extraHours) * r.extraRateCents
+		return models.CountedCourtCents(r.extraHours, r.extraRateCents)
 	}
 	return int64(r.extraHours * float64(r.extraRateCents))
 }
@@ -163,8 +169,12 @@ func (s *SettlementService) resolveRates(in SettleInput) (rates, error) {
 	if r.extraHours < 0 || r.baseRateCents < 0 || r.extraRateCents < 0 || r.shuttlesPerHour < 0 {
 		return rates{}, ErrNotSettleable("Rates and hours cannot be negative.")
 	}
-	if r.actualShuttles != nil && (r.baseHours != 2 || (r.extraHours != 0 && r.extraHours != 1)) {
-		return rates{}, ErrNotSettleable("Actual-count expenses support two or three whole hours.")
+	if r.actualShuttles != nil {
+		for _, hours := range []float64{r.baseHours, r.extraHours} {
+			if hours > 99.99 || float64(models.HourHundredths(hours))/100 != hours {
+				return rates{}, ErrNotSettleable("Enter hours to at most two decimal places, up to 99.99.")
+			}
+		}
 	}
 	return r, nil
 }
@@ -265,10 +275,8 @@ func (s *SettlementService) cost(
 			return nil, nil, ErrNotSettleable("Enter a shuttle count from 0 to 200.")
 		}
 		baseUnits, extraUnits = *r.actualShuttles, 0
-		for _, line := range lines {
-			if !line.InBase || line.Comped || line.GuestName != "" {
-				return nil, nil, ErrNotSettleable("Actual-count expenses require approved members in the standard hours, without guests or comped lines.")
-			}
+		if len(lines) > 0 && countHeads(lines, func(l LineInput) bool { return l.InBase }) == 0 {
+			return nil, nil, ErrNotSettleable("Select at least one standard-hours player.")
 		}
 		if r.hasExtra() && countHeads(lines, func(l LineInput) bool { return l.InExtra }) == 0 {
 			return nil, nil, ErrNotSettleable("Select at least one extra-hour player, or choose two hours.")
@@ -284,14 +292,14 @@ func (s *SettlementService) cost(
 		return nil, nil, wrapStockShortfall(err, baseUnits+extraUnits, stock.Units)
 	}
 	if r.actualShuttles != nil && r.hasExtra() {
-		// Consume the whole actual count once. Allocate its value 2:1 by time,
-		// using largest remainder in integer cents. Units stay on the base band
-		// as the whole-session count; a physical shuttle need not divide by three.
-		extraShuttleCents = baseShuttleCents / 3
-		if baseShuttleCents%3 == 2 {
-			extraShuttleCents++
+		// The physical count is for the whole session. Only its value is split.
+		shares, err := money.SplitByWeights(baseShuttleCents,
+			[]uuid.UUID{uuid.NewSHA1(sessionID, []byte("base")), uuid.NewSHA1(sessionID, []byte("extra"))},
+			[]int{models.HourHundredths(r.baseHours), models.HourHundredths(r.extraHours)}, sessionID)
+		if err != nil {
+			return nil, nil, err
 		}
-		baseShuttleCents -= extraShuttleCents
+		baseShuttleCents, extraShuttleCents = shares[0].AmountCents, shares[1].AmountCents
 	}
 
 	baseTotal := r.baseCourtCents() + baseShuttleCents
@@ -317,7 +325,7 @@ func (s *SettlementService) cost(
 	}
 
 	// When everyone stays, split once so shares differ by at most one cent.
-	if r.actualShuttles != nil && (!r.hasExtra() || countHeads(lines, func(l LineInput) bool { return l.InExtra }) == len(lines)) {
+	if r.actualShuttles != nil && r.hasExtra() && countHeads(lines, func(l LineInput) bool { return l.InBase && l.InExtra }) == len(lines) {
 		shares, err := splitBand(sessionID, baseTotal+extraTotal, lines, func(l LineInput) bool { return l.InBase })
 		if err != nil {
 			return nil, nil, err
@@ -429,7 +437,15 @@ func countHeads(lines []LineInput, in func(LineInput) bool) int {
 }
 
 func validateLines(lines []LineInput, hasExtra bool) error {
+	members := make(map[uuid.UUID]bool, len(lines))
 	for _, line := range lines {
+		// A member's own line appears once; each guest is a separate line.
+		if line.GuestName == "" {
+			if members[line.UserID] {
+				return ErrNotSettleable("Each member can appear only once. Add a guest instead.")
+			}
+			members[line.UserID] = true
+		}
 		if line.UserID == uuid.Nil {
 			return ErrNotSettleable("Every line must belong to a member.")
 		}
@@ -548,7 +564,7 @@ func (s *SettlementService) Settle(in SettleInput) (*models.Settlement, *Settlem
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("kind != ? OR user_id IN ?", models.AccountKindPlayer, ids).Order("id").Find(&accounts).Error; err != nil {
 			return err
 		}
-		if in.ActualShuttles != nil {
+		if in.expenseForm {
 			if session.EndsAt == nil || !session.EndsAt.Before(utils.NowInSydney()) {
 				return ErrNotSettleable("This session has not finished yet.")
 			}
@@ -961,8 +977,8 @@ func (s *SettlementService) settlementView(sessionID uuid.UUID, settlement *mode
 	baseCourt := int64(settlement.BaseHours * float64(settlement.BaseRateCents))
 	extraCourt := int64(settlement.ExtraHours * float64(settlement.ExtraRateCents))
 	if settlement.ActualShuttles != nil {
-		baseCourt = int64(settlement.BaseHours) * settlement.BaseRateCents
-		extraCourt = int64(settlement.ExtraHours) * settlement.ExtraRateCents
+		baseCourt = models.CountedCourtCents(settlement.BaseHours, settlement.BaseRateCents)
+		extraCourt = models.CountedCourtCents(settlement.ExtraHours, settlement.ExtraRateCents)
 	}
 
 	bands := map[string]*BandView{

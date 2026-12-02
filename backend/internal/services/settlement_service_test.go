@@ -829,3 +829,85 @@ func TestSettleWorksWithoutANotifier(t *testing.T) {
 	}
 	assertBalanced(t)
 }
+
+func TestCountedSettlementWithGuestCompAndPartialExtension(t *testing.T) {
+	f := newSettlementFixture(t, 10, 1200)
+	host := f.member(t, "host")
+	comp := f.member(t, "comp")
+	count := 5
+	input := SettleInput{SessionID: f.session.ID, SettledBy: f.admin.ID, ActualShuttles: &count, ExtraHours: ptrFloat(2),
+		Lines: []LineInput{
+			{UserID: host.ID, InBase: true},
+			{UserID: host.ID, GuestName: "Guest", InBase: true, InExtra: true},
+			{UserID: comp.ID, InBase: true, InExtra: true, Comped: true},
+		}}
+	preview, err := f.settlement.Preview(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.ExpectedPreview = preview.Fingerprint
+	record, posted, err := f.settlement.Settle(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.ActualShuttles == nil || *record.ActualShuttles != count || preview.Fingerprint != posted.Fingerprint {
+		t.Fatalf("posted count or preview changed: %+v", record)
+	}
+	// Base: 6300 / 3. Extension: 4900 / 2. The club covers one full share.
+	if posted.Lines[0].AmountCents != 2100 || posted.Lines[1].AmountCents != 4550 || posted.Lines[2].AmountCents != 0 || posted.Totals.SurplusCents != -4550 {
+		t.Fatalf("unexpected charges: %+v", posted)
+	}
+	stock, err := f.ledger.StockPosition(nil)
+	if err != nil || stock.Units != 5 || stock.ValueCents != 600 {
+		t.Fatalf("stock: %+v, %v", stock, err)
+	}
+	assertBalanced(t)
+}
+
+// The advanced form must settle the same lines with or without a shuttle
+// count. The expense form's approved-member check must not leak into it, or a
+// preview the admin approved could fail to post.
+func TestCountedSettlementSettlesWhatItPreviewed(t *testing.T) {
+	f := newSettlementFixture(t, 10, 1200)
+	stayed := f.member(t, "stayed")
+	removed := f.member(t, "removed")
+	if err := database.DB.Model(&models.User{}).Where("id = ?", removed.ID).
+		Update("membership_status", models.MembershipRemoved).Error; err != nil {
+		t.Fatal(err)
+	}
+	count := 4
+	input := SettleInput{SessionID: f.session.ID, SettledBy: f.admin.ID, ActualShuttles: &count,
+		Lines: []LineInput{{UserID: stayed.ID, InBase: true}, {UserID: removed.ID, InBase: true}}}
+	preview, err := f.settlement.Preview(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.ExpectedPreview = preview.Fingerprint
+	if _, _, err := f.settlement.Settle(input); err != nil {
+		t.Fatalf("previewed counted settlement failed to post: %v", err)
+	}
+	assertBalanced(t)
+}
+
+func TestSettleRefusesTheSameMemberTwice(t *testing.T) {
+	f := newSettlementFixture(t, 10, 1200)
+	member := f.member(t, "member")
+	for _, count := range []*int{nil, ptrInt(4)} {
+		_, err := f.settlement.Preview(SettleInput{SessionID: f.session.ID, ActualShuttles: count,
+			Lines: []LineInput{{UserID: member.ID, InBase: true}, {UserID: member.ID, InBase: true}}})
+		var ledgerErr *LedgerError
+		if !errors.As(err, &ledgerErr) || ledgerErr.Code != CodeNotSettleable {
+			t.Fatalf("count %v: expected a duplicate member to be refused, got %v", count, err)
+		}
+	}
+	// Two guests of the same host are separate heads.
+	if _, err := f.settlement.Preview(SettleInput{SessionID: f.session.ID, Lines: []LineInput{
+		{UserID: member.ID, InBase: true},
+		{UserID: member.ID, GuestName: "Sam", InBase: true},
+		{UserID: member.ID, GuestName: "Tom", InBase: true},
+	}}); err != nil {
+		t.Fatalf("guests of one host were refused: %v", err)
+	}
+}
+
+func ptrInt(v int) *int { return &v }
