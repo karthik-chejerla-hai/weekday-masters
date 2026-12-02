@@ -62,7 +62,7 @@ func (s *ExpenseService) input(id uuid.UUID, in ExpenseInput, actor *models.User
 		return SettleInput{}, ErrNotSettleable("This session has guests. Use the advanced settlement form to include their charges.")
 	}
 	base, extra := 2.0, float64(in.TotalHours-2)
-	result := SettleInput{SessionID: id, SettledBy: actor.ID, BaseHours: &base, ExtraHours: &extra, ActualShuttles: in.ShuttlesUsed, ExpectedPreview: in.ExpectedPreview}
+	result := SettleInput{SessionID: id, SettledBy: actor.ID, BaseHours: &base, ExtraHours: &extra, ActualShuttles: in.ShuttlesUsed, ExpectedPreview: in.ExpectedPreview, expenseForm: true}
 	ids := append([]uuid.UUID(nil), in.ParticipantIDs...)
 	if in.ParticipantIDs == nil {
 		var rsvps []models.RSVP
@@ -107,9 +107,13 @@ func (s *ExpenseService) input(id uuid.UUID, in ExpenseInput, actor *models.User
 	return result, validateExpenseMembers(database.DB, result.Lines)
 }
 func validateExpenseMembers(db *gorm.DB, lines []LineInput) error {
+	unique := make(map[uuid.UUID]bool, len(lines))
 	ids := make([]uuid.UUID, 0, len(lines))
 	for _, line := range lines {
-		ids = append(ids, line.UserID)
+		if !unique[line.UserID] {
+			ids = append(ids, line.UserID)
+			unique[line.UserID] = true
+		}
 	}
 	var count int64
 	if err := db.Model(&models.User{}).Where("id IN ? AND membership_status = ?", ids, models.MembershipApproved).Count(&count).Error; err != nil {

@@ -4,6 +4,7 @@ import type { SettlementPreview, SettlementRates } from '../../types';
 interface SettlementBreakdownProps {
   preview: SettlementPreview;
   rates?: SettlementRates;
+  actualShuttles?: number;
   /** Historical settlements show the rates they were costed at, not today's. */
   showRates?: boolean;
 }
@@ -14,7 +15,7 @@ interface SettlementBreakdownProps {
  * Readable by any member, deliberately: the people in a split are the people
  * best placed to notice if it is wrong.
  */
-export default function SettlementBreakdown({ preview, rates, showRates }: SettlementBreakdownProps) {
+export default function SettlementBreakdown({ preview, rates, showRates, actualShuttles = rates?.actual_shuttles }: SettlementBreakdownProps) {
   const { bands, totals, lines } = preview;
   const consumed = totals.court_cents + totals.shuttle_cents;
 
@@ -38,8 +39,12 @@ export default function SettlementBreakdown({ preview, rates, showRates }: Settl
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
-        <BandRow label="Standard hours" band={bands.base} actualCount={rates?.actual_shuttles !== undefined} />
-        {bands.extra && <BandRow label="Extra hour" band={bands.extra} actualCount={rates?.actual_shuttles !== undefined} />}
+        {preview.hour_bands ? preview.hour_bands.map((band, index) => (
+          <BandRow key={index} label={`Hour ${index + 1}`} band={band} actualCount={actualShuttles !== undefined} />
+        )) : <>
+          <BandRow label="Standard hours" band={bands.base} actualCount={actualShuttles !== undefined} />
+          {bands.extra && <BandRow label="Extra hour" band={bands.extra} actualCount={actualShuttles !== undefined} />}
+        </>}
 
         <div className="flex items-baseline justify-between px-4 py-3">
           <span className="text-sm font-semibold text-slate-900">Total</span>
@@ -48,6 +53,10 @@ export default function SettlementBreakdown({ preview, rates, showRates }: Settl
           </span>
         </div>
       </div>
+
+      {actualShuttles !== undefined && !showRates && (
+        <p className="text-xs text-slate-500">{actualShuttles} shuttles counted for the whole session</p>
+      )}
 
       {totals.surplus_cents !== 0 && (
         <p className="text-xs text-slate-500 px-1">
@@ -65,8 +74,10 @@ export default function SettlementBreakdown({ preview, rates, showRates }: Settl
                   {line.name}{line.guest_name && <span className="text-slate-600"> (for guest {line.guest_name})</span>}
                 </span>
 
-                {!line.in_extra && bands.extra && (
-                  <span className="text-xs text-slate-400">left early</span>
+                {(line.hours_played || bands.extra) && (
+                  <span className="text-xs text-slate-400">{line.hours_played
+                    ? `Hours ${line.hours_played.join(', ')}`
+                    : [line.in_base && 'Standard hours', line.in_extra && 'Extra hours'].filter(Boolean).join(' + ')}</span>
                 )}
                 {line.comped && <span className="text-xs text-primary-600">comped</span>}
 

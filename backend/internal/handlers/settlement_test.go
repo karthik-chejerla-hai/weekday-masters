@@ -442,3 +442,49 @@ func TestReversalRoutesRequireApprovedAdmin(t *testing.T) {
 		t.Fatal("unauthorized reversal changed settlement status")
 	}
 }
+
+func TestSettleSessionUsesReviewedShuttleCount(t *testing.T) {
+	h := newHarness(t)
+	admin := makeAdmin(t)
+	session := pastSession(t, h, admin)
+	path := fmt.Sprintf("/api/admin/sessions/%s", session.ID)
+	body := map[string]any{
+		"lines":           []map[string]any{{"user_id": admin.ID.String(), "in_base": true}},
+		"actual_shuttles": 0,
+	}
+	var preview services.SettlementPreview
+	h.as(admin).post(path+"/settlement/preview", body).expect(http.StatusOK).decode(&preview)
+	if preview.Totals.ShuttleUnits != 0 || preview.Totals.ChargedCents != 6000 {
+		t.Fatalf("unexpected zero-count preview: %+v", preview.Totals)
+	}
+	body["expected_preview"] = preview.Fingerprint
+	body["actual_shuttles"] = 1
+	if got := h.as(admin).post(path+"/settle", body).expect(http.StatusConflict).ledgerError(); got.Code != "preview_changed" {
+		t.Fatalf("changed count: %+v", got)
+	}
+	body["actual_shuttles"] = 0
+	h.as(admin).post(path+"/settle", body).expect(http.StatusCreated)
+}
+
+func TestHourlySettlementBindsReviewToSelectedHours(t *testing.T) {
+	h := newHarness(t)
+	admin := makeAdmin(t)
+	session := pastSession(t, h, admin)
+	path := fmt.Sprintf("/api/admin/sessions/%s", session.ID)
+	guest := map[string]any{"user_id": admin.ID, "guest_name": "Guest", "hours_played": []int{1}}
+	body := map[string]any{"actual_shuttles": 0, "lines": []map[string]any{
+		{"user_id": admin.ID, "hours_played": []int{1, 2}}, guest,
+	}}
+	var preview services.SettlementPreview
+	h.as(admin).post(path+"/settlement/preview", body).expect(http.StatusOK).decode(&preview)
+	if len(preview.HourBands) != 2 || preview.Lines[1].AmountCents != 1500 {
+		t.Fatal(preview)
+	}
+	body["expected_preview"] = preview.Fingerprint
+	guest["hours_played"] = []int{2}
+	if got := h.as(admin).post(path+"/settle", body).expect(http.StatusConflict).ledgerError(); got.Code != "preview_changed" {
+		t.Fatal(got)
+	}
+	guest["hours_played"] = []int{1}
+	h.as(admin).post(path+"/settle", body).expect(http.StatusCreated)
+}

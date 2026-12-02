@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, Loader2, Plus } from 'lucide-react';
 import { api } from '../services/api';
@@ -19,13 +19,36 @@ function readApiError(err: unknown): ApiError | null {
   return response?.data?.code ? response.data : null;
 }
 
+async function seedSettlement(sessionId: string) {
+  try {
+    return { seeded: await api.previewSettlement(sessionId, { per_hour: true }), shortage: null };
+  } catch (err) {
+    const failure = readApiError(err);
+    if (failure?.code !== 'shuttle_stock_short') throw err;
+    // Load RSVP lines even when stock cannot cover the estimate.
+    return {
+      seeded: await api.previewSettlement(sessionId, { per_hour: true, actual_shuttles: 0 }),
+      shortage: failure.details as unknown as StockShortfall,
+    };
+  }
+}
+
 export default function AdminSettlement() {
   const { id: sessionId } = useParams<{ id: string }>();
+  return <SettlementForm key={sessionId} sessionId={sessionId} />;
+}
+
+function SettlementForm({ sessionId }: { sessionId?: string }) {
   const navigate = useNavigate();
 
   const [members, setMembers] = useState<PlayerBalance[]>([]);
   const [session, setSession] = useState<Session | null>(null);
   const [lines, setLines] = useState<EditableLine[]>([]);
+  const [countOverride, setCountOverride] = useState<string | null>(null);
+  const [estimatedCount, setEstimatedCount] = useState(0);
+  const [reviewMessage, setReviewMessage] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const invalidCount = countOverride !== null && (!/^\d+$/.test(countOverride) || Number(countOverride) > 200);
   const [extraHours, setExtraHours] = useState(0);
   const [preview, setPreview] = useState<SettlementPreview | null>(null);
 
@@ -39,20 +62,26 @@ export default function AdminSettlement() {
   const [reviewingCancellation, setReviewingCancellation] = useState(false);
   const [cancelledSessionId, setCancelledSessionId] = useState<string | null>(null);
 
-  const hasExtraHour = extraHours > 0;
+  const [baseSlots, setBaseSlots] = useState(0);
+  const hours = Array.from({ length: baseSlots + extraHours }, (_, i) => i + 1);
+
+  const hasEmptyRow = lines.some(line => line.hours_played.length === 0);
 
   const input = useMemo<SettlementInput>(
     () => ({
+      per_hour: true,
       extra_hours: extraHours,
-      lines: lines.map(({ user_id, guest_name, in_base, in_extra, comped }) => ({
+      ...(countOverride !== null && { actual_shuttles: Number(countOverride) }),
+      lines: lines.map(({ user_id, guest_name, hours_played, comped }) => ({
         user_id,
         guest_name,
-        in_base,
-        in_extra: hasExtraHour && in_extra,
+        hours_played,
+        in_base: hours_played.some(hour => hour <= baseSlots),
+        in_extra: hours_played.some(hour => hour > baseSlots),
         comped,
       })),
     }),
-    [lines, extraHours, hasExtraHour]
+    [lines, extraHours, baseSlots, countOverride]
   );
 
   // Seed the form from the session's RSVPs, which is what the server would
@@ -66,24 +95,27 @@ export default function AdminSettlement() {
 
     (async () => {
       try {
-        const [balances, seeded] = await Promise.all([
+        const [balances, { seeded, shortage }] = await Promise.all([
           api.listBalances(),
-          api.previewSettlement(sessionId, {}),
+          seedSettlement(sessionId),
           api.getSession(sessionId).then(data => { if (active) setSession(data.session); }),
         ]);
         if (!active) return;
         setMembers(balances);
+        const baseCount = Math.ceil(seeded.bands.base.hours);
+        setBaseSlots(baseCount);
         setLines(
           seeded.lines.map((line) => ({
             user_id: line.user_id,
             name: line.name ?? '',
             guest_name: line.guest_name,
-            in_base: line.in_base,
-            in_extra: line.in_extra,
+            hours_played: line.hours_played ?? Array.from({ length: baseCount }, (_, i) => i + 1),
             comped: line.comped,
           }))
         );
-        setPreview(seeded);
+        setEstimatedCount(shortage?.required_units ?? seeded.totals.shuttle_units);
+        setShortfall(shortage);
+        setPreview(shortage ? null : seeded);
         hasSeeded.current = true;
       } catch (err) {
         if (!active) return;
@@ -97,38 +129,37 @@ export default function AdminSettlement() {
   }, [sessionId]);
 
   // Re-cost on every change, so what is on screen is what settling will post.
-  const refreshPreview = useCallback(async () => {
-    if (!sessionId || lines.length === 0) {
-      setPreview(null);
-      return;
-    }
-
-    try {
-      const next = await api.previewSettlement(sessionId, input);
-      setPreview(next);
-      setShortfall(null);
-      setError(null);
-    } catch (err) {
-      const apiError = readApiError(err);
-      if (apiError?.code === 'shuttle_stock_short') {
-        setShortfall(apiError.details as unknown as StockShortfall);
-        setPreview(null);
-        return;
-      }
-      setError(apiError?.message ?? 'Could not work out what this session cost.');
-      setPreview(null);
-    }
-  }, [sessionId, input, lines.length]);
-
   useEffect(() => {
     if (isLoading) return;
-    // Skip the run triggered by seeding; re-cost only once something changes.
     if (hasSeeded.current) {
       hasSeeded.current = false;
       return;
     }
-    refreshPreview();
-  }, [isLoading, refreshPreview]);
+    setPreview(null);
+    setShortfall(null);
+    // A row with no hours is flagged on the row itself; previewing it would
+    // only return an error that does not say which row is wrong.
+    if (!sessionId || !lines.length || invalidCount || hasEmptyRow) return;
+    setError(null);
+
+    let active = true;
+    api.previewSettlement(sessionId, input).then(next => {
+      if (!active) return;
+      setPreview(next);
+      if (countOverride === null) setEstimatedCount(next.totals.shuttle_units);
+    }).catch(err => {
+      if (!active) return;
+      const failure = readApiError(err);
+      if (failure?.code === 'shuttle_stock_short') {
+        const shortage = failure.details as unknown as StockShortfall;
+        setShortfall(shortage);
+        if (countOverride === null) setEstimatedCount(shortage.required_units);
+      } else {
+        setError(failure?.message ?? 'Could not work out what this session cost.');
+      }
+    });
+    return () => { active = false; };
+  }, [isLoading, sessionId, input, lines.length, invalidCount, hasEmptyRow, countOverride, revision]);
 
   const updateLine = (index: number, next: EditableLine) =>
     setLines((current) => current.map((line, i) => (i === index ? next : line)));
@@ -145,8 +176,7 @@ export default function AdminSettlement() {
         user_id: member.user_id,
         name: member.name,
         profile_picture: member.profile_picture,
-        in_base: true,
-        in_extra: hasExtraHour,
+        hours_played: hours,
         comped: false,
       },
     ]);
@@ -161,8 +191,7 @@ export default function AdminSettlement() {
         user_id: host.user_id,
         name: host.name,
         guest_name: guestName.trim(),
-        in_base: true,
-        in_extra: hasExtraHour,
+        hours_played: hours,
         comped: false,
       },
     ]);
@@ -174,11 +203,15 @@ export default function AdminSettlement() {
     setIsSettling(true);
     setError(null);
     try {
-      await api.settleSession(sessionId, input);
+      await api.settleSession(sessionId, { ...input, expected_preview: preview.fingerprint });
       navigate('/sessions');
     } catch (err) {
       const apiError = readApiError(err);
-      if (apiError?.code === 'shuttle_stock_short') {
+      if (apiError?.code === 'preview_changed') {
+        setReviewMessage('Costs changed. Review the new amounts before settling.');
+        setRevision(current => current + 1);
+      } else if (apiError?.code === 'shuttle_stock_short') {
+        setPreview(null);
         setShortfall(apiError.details as unknown as StockShortfall);
       } else {
         setError(apiError?.message ?? 'Could not settle this session.');
@@ -212,13 +245,12 @@ export default function AdminSettlement() {
         </div>
       )}
 
+      {reviewMessage && <p role="status">{reviewMessage}</p>}
+
       {shortfall && (
         <ShuttleShortfallPrompt
           shortfall={shortfall}
-          onRecorded={async () => {
-            setShortfall(null);
-            await refreshPreview();
-          }}
+          onRecorded={() => setRevision(current => current + 1)}
         />
       )}
 
@@ -229,17 +261,36 @@ export default function AdminSettlement() {
           className="input"
           value={extraHours}
           onChange={(e) => {
-            const hours = Number(e.target.value);
-            setExtraHours(hours);
+            const nextExtra = Number(e.target.value);
+            setExtraHours(nextExtra);
+            // The estimate depends on the session length, so a count typed
+            // against the old length is cleared rather than kept silently.
+            setCountOverride(null);
             // Ticking everyone in by default when an extension is added is the
             // common case; the admin unticks whoever went home.
-            setLines((current) => current.map((line) => ({ ...line, in_extra: hours > 0 })));
+            setLines(current => current.map(line => ({
+              ...line,
+              hours_played: [
+                ...line.hours_played.filter(hour => hour <= baseSlots + nextExtra),
+                ...Array.from({ length: Math.max(0, nextExtra - extraHours) }, (_, i) => hours.length + i + 1),
+              ],
+            })));
           }}
         >
           <option value={0}>No — standard hours only</option>
           <option value={1}>Yes — one extra hour</option>
           <option value={2}>Yes — two extra hours</option>
         </select>
+        <label className="label" htmlFor="shuttles-used">Shuttles used</label>
+        <input id="shuttles-used" className="input" type="number" min="0" max="200" step="1"
+          value={countOverride ?? estimatedCount} aria-invalid={invalidCount}
+          onChange={event => {
+            // Typing the estimate back means "use the estimate": the counted
+            // path costs differently, so an unchanged number must not switch to it.
+            const value = event.target.value;
+            setCountOverride(value === String(estimatedCount) ? null : value);
+          }} />
+        {invalidCount && <p role="alert">Enter a whole shuttle count from 0 to 200.</p>}
       </div>
 
       <div>
@@ -253,7 +304,7 @@ export default function AdminSettlement() {
               key={`${line.user_id}-${line.guest_name ?? ''}-${index}`}
               line={line}
               costed={preview?.lines[index]}
-              hasExtraHour={hasExtraHour}
+              hours={hours}
               onChange={(next) => updateLine(index, next)}
               onRemove={() => removeLine(index)}
             />
@@ -271,7 +322,7 @@ export default function AdminSettlement() {
       {preview && (
         <div>
           <h2 className="text-sm font-semibold text-slate-900 mb-2">What it comes to</h2>
-          <SettlementBreakdown preview={preview} />
+          <SettlementBreakdown preview={preview} actualShuttles={input.actual_shuttles} />
         </div>
       )}
 
