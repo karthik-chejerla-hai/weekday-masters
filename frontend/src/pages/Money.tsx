@@ -106,22 +106,25 @@ export default function Money() {
 
       {activeTab === 'balances' && (
         <div className="space-y-6">
+          {isAdmin && (
+            <FormDisclosure
+              label="Record top-up"
+              adjacentAction={<Link className="btn-outline" to="/admin/expenses/new">Record expense</Link>}
+              successMessage="Top-up recorded."
+              onRecorded={() => {
+                window.dispatchEvent(new Event('rally:balances-changed'));
+                void load();
+              }}
+            >
+              {(actions) => <TopupForm members={balances} {...actions} />}
+            </FormDisclosure>
+          )}
           <BalancesList
             balances={balances}
             lowThresholdCents={lowThreshold}
             currentUserId={user?.id}
             canNudge={isAdmin}
           />
-          {isAdmin && <FormDisclosure label="Record top-up" successMessage="Top-up recorded." onRecorded={() => {
-            window.dispatchEvent(new Event('rally:balances-changed'));
-            void load();
-          }}>
-            {(actions) => <TopupForm members={balances} {...actions} />}
-          </FormDisclosure>}
-          {isAdmin && <div>
-            <Link className="btn-outline" to="/admin/expenses/new">Record expense</Link>
-            <p className="mt-2 text-sm text-slate-500">Split a meal, coffee or other bill that is not a session.</p>
-          </div>}
         </div>
       )}
 
