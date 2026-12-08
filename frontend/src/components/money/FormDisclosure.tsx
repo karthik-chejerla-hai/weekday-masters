@@ -4,13 +4,14 @@ import type { ReactNode } from 'react';
 interface FormDisclosureProps {
   label: string;
   successMessage: string;
+  icon?: ReactNode;
   adjacentAction?: ReactNode;
   onRecorded: () => void;
   children: (actions: { onRecorded: () => void; onSavingChange: (saving: boolean) => void }) => ReactNode;
 }
 
 /** Keep financial forms idle until requested, with a safe return to their opener. */
-export default function FormDisclosure({ label, successMessage, onRecorded, children, adjacentAction }: FormDisclosureProps) {
+export default function FormDisclosure({ label, successMessage, onRecorded, children, icon, adjacentAction }: FormDisclosureProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -42,10 +43,13 @@ export default function FormDisclosure({ label, successMessage, onRecorded, chil
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center gap-2">
       <button
-        ref={opener} type="button" className="btn-outline" aria-expanded={open}
+        ref={opener} type="button" className="btn-outline gap-2" aria-expanded={open}
         aria-controls={id} disabled={saving}
         onClick={() => { if (open) close(); else { setSuccess(false); setOpen(true); } }}
-      >{label}</button>
+      >
+        {icon}
+        {label}
+      </button>
       {adjacentAction}
     </div>
     {success && <p role="status" className="text-sm text-green-800">{successMessage}</p>}
