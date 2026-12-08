@@ -86,31 +86,15 @@ export default function BalancesList({ balances, lowThresholdCents, currentUserI
             && balance.user_id !== currentUserId
             && balance.balance_cents < 2000;
           return (
-            <li key={balance.user_id} className="flex items-start gap-3 px-4 py-3">
+            <li key={balance.user_id} className="grid min-h-[3.75rem] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-2 sm:gap-x-3 sm:px-4">
               <Avatar src={balance.profile_picture} name={balance.name} size="sm" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-slate-800">
-                  {balance.name}
-                  {balance.user_id === currentUserId && (
-                    <span className="ml-2 text-xs font-normal text-slate-400">you</span>
-                  )}
-                </p>
-                {nudgeStatus?.message && (
-                  <p
-                    role={nudgeStatus.state === 'error' ? 'alert' : 'status'}
-                    className={`mt-1 text-xs ${nudgeStatus.state === 'error' ? 'text-red-600' : 'text-slate-500'}`}
-                  >
-                    {nudgeStatus.message}
-                  </p>
+              <p className="truncate text-sm font-medium text-slate-800">
+                {balance.name}
+                {balance.user_id === currentUserId && (
+                  <span className="ml-2 text-xs font-normal text-slate-400">you</span>
                 )}
-                {canNudge && nudgeStatus?.notificationId && <DeliveryStatus notificationId={nudgeStatus.notificationId} />}
-              </div>
-              <div className="flex shrink-0 flex-col items-end gap-2">
-                <BalanceChip
-                  cents={balance.balance_cents}
-                  state={balanceState(balance.balance_cents, lowThresholdCents)}
-                  compact
-                />
+              </p>
+              <div className="flex items-center gap-2">
                 {showNudge && (
                   <button
                     type="button"
@@ -126,7 +110,23 @@ export default function BalancesList({ balances, lowThresholdCents, currentUserI
                         : <><Bell className="h-3.5 w-3.5" /> Nudge</>}
                   </button>
                 )}
+                <BalanceChip
+                  cents={balance.balance_cents}
+                  state={balanceState(balance.balance_cents, lowThresholdCents)}
+                  compact
+                />
               </div>
+              {nudgeStatus?.message && (
+                <div className="col-span-full sm:col-start-2 sm:col-end-4">
+                  <p
+                    role={nudgeStatus.state === 'error' ? 'alert' : 'status'}
+                    className={`mt-1 text-xs ${nudgeStatus.state === 'error' ? 'text-red-600' : 'text-slate-500'}`}
+                  >
+                    {nudgeStatus.message}
+                  </p>
+                  {canNudge && nudgeStatus.notificationId && <DeliveryStatus notificationId={nudgeStatus.notificationId} />}
+                </div>
+              )}
             </li>
           );
         })}
