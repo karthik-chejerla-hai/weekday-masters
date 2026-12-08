@@ -39,7 +39,7 @@ test('member can read balances, filter the ledger and recover failed reads', asy
 test.describe('Admin balance list', () => {
   test.use({ identity: 'admin' });
 
-  test('keeps the nudge beside the balance and both member rows the same height', async ({ page }) => {
+  test('keeps the reminder beside the balance and both member rows the same height', async ({ page }) => {
     await page.route('**/api/accounts', route => json(route, {
       items: [
         { user_id: 'hari', name: 'Hari', balance_cents: -4059 },
@@ -47,7 +47,7 @@ test.describe('Admin balance list', () => {
       ],
     }));
     await page.goto('/money');
-    const nudge = page.getByRole('button', { name: 'Nudge Hari to top up' });
+    const nudge = page.getByRole('button', { name: 'Remind Hari to top up' });
     await expect(nudge).toBeVisible();
     const debtRow = page.getByRole('listitem').filter({ has: nudge });
     const creditRow = page.getByRole('listitem').filter({ hasText: 'Srini' });

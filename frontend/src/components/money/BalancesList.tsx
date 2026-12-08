@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import DeliveryStatus from '../notifications/DeliveryStatus';
-import { Bell, Loader2 } from 'lucide-react';
 import Avatar from '../ui/Avatar';
 import BalanceChip from './BalanceChip';
 import { balanceState, formatCents } from './format';
@@ -23,7 +22,7 @@ type NudgeStatus = {
 
 function apiMessage(error: unknown) {
   return (error as { response?: { data?: { message?: string } } })?.response?.data?.message
-    || 'Could not send the nudge. Please try again.';
+    || 'Could not send the reminder. Please try again.';
 }
 
 /**
@@ -82,6 +81,7 @@ export default function BalancesList({ balances, lowThresholdCents, currentUserI
       <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
         {ordered.map((balance) => {
           const nudgeStatus = nudges[balance.user_id];
+          const reminderDisabled = nudgeStatus?.state === 'sending' || nudgeStatus?.state === 'sent';
           const showNudge = canNudge
             && balance.user_id !== currentUserId
             && balance.balance_cents < 2000;
@@ -98,16 +98,16 @@ export default function BalancesList({ balances, lowThresholdCents, currentUserI
                 {showNudge && (
                   <button
                     type="button"
-                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
-                    disabled={nudgeStatus?.state === 'sending' || nudgeStatus?.state === 'sent'}
+                    className="min-h-10 px-1 text-sm font-medium text-primary-700 enabled:hover:underline focus-visible:outline-primary-700 disabled:text-slate-500"
+                    disabled={reminderDisabled}
+                    aria-label={reminderDisabled ? undefined : `Remind ${balance.name} to top up`}
                     onClick={() => void nudge(balance)}
-                    aria-label={`Nudge ${balance.name} to top up`}
                   >
                     {nudgeStatus?.state === 'sending'
-                      ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Sending…</>
+                      ? 'Sending…'
                       : nudgeStatus?.state === 'sent'
-                        ? 'Nudged'
-                        : <><Bell className="h-3.5 w-3.5" /> Nudge</>}
+                        ? 'Recorded'
+                        : 'Remind'}
                   </button>
                 )}
                 <BalanceChip
