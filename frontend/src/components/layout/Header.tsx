@@ -1,3 +1,4 @@
+import ThemeSwitch from '../ui/ThemeSwitch';
 import { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { CalendarDays, Eye, Home, LogOut, Settings, UsersRound, WalletCards, MessageCircle, Bell } from 'lucide-react';
@@ -63,7 +64,7 @@ export default function Header() {
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="flex min-h-16 items-center justify-between gap-3 px-4 py-2 md:justify-end sm:px-6 lg:px-10">
+        <div className="flex min-h-16 items-center justify-between gap-1 px-2 py-2 sm:gap-3 md:justify-end sm:px-6 lg:px-10">
           <Link to="/dashboard" className="flex shrink-0 items-center gap-2 md:hidden" aria-label="Rally home">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-50 ring-1 ring-primary-100">
               <img src="/badminton.svg" alt="" className="h-8 w-8" />
@@ -71,7 +72,7 @@ export default function Header() {
             <span className="hidden text-lg font-bold tracking-tight text-slate-950 min-[400px]:inline">Rally</span>
           </Link>
 
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 items-center gap-1 sm:gap-3">
             <div className="flex flex-col items-end sm:flex-row sm:items-center sm:gap-3">
               {balance && (
                 <Link to="/money" aria-label={`Your balance: ${formatCents(balance.balance_cents)}`} className="inline-flex min-h-11 items-center rounded-md focus:outline-none focus:ring-2 focus:ring-primary-600 focus:ring-offset-2">
@@ -80,6 +81,7 @@ export default function Header() {
               )}
               <SpendChip />
             </div>
+            <ThemeSwitch />
             {isApproved && <Link to="/notifications" aria-label="Notifications" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:bg-slate-100"><Bell className="h-5 w-5" /></Link>}
             <Link to="/profile" aria-label={`Open ${displayName(user)}'s profile`} className="shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-primary-600 focus:ring-offset-2">
               <Avatar src={user?.profile_picture} name={displayName(user)} size="sm" />
