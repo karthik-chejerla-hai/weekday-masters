@@ -57,6 +57,7 @@ describe('Dashboard page', () => {
   it('greets the member by first name', async () => {
     renderPage();
     expect(await screen.findByText(/Welcome back, Jane/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View all upcoming sessions' })).toHaveAttribute('href', '/sessions');
   });
 
   it('shows the next game and only one future session', async () => {

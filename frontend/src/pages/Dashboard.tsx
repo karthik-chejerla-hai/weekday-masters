@@ -81,6 +81,9 @@ export default function Dashboard() {
       <div className="page-heading">
         <p className="page-kicker">Welcome back, {displayName(user).split(' ')[0]}</p>
         <h1 className="page-title">{activeSession ? 'Session in progress' : 'Ready for your next game?'}</h1>
+        <Link to="/sessions" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary-700 hover:underline">
+          View all upcoming sessions <ArrowRight aria-hidden="true" className="h-4 w-4" />
+        </Link>
       </div>
 
       {!activeSession && expenseSection}
@@ -140,12 +143,7 @@ export default function Dashboard() {
 
       {futureSessions.length > 0 && (
         <section aria-labelledby="future-sessions-heading">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 id="future-sessions-heading" className="text-base font-semibold text-slate-950">Future sessions</h2>
-            <Link to="/sessions" className="flex min-h-11 items-center gap-1 px-1 text-sm font-semibold text-primary-700 hover:text-primary-800">
-              View sessions <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
+          <h2 id="future-sessions-heading" className="mb-3 text-base font-semibold text-slate-950">Future sessions</h2>
           <div className="space-y-3">
             {futureSessions.map((session) => <SessionCard isAdmin={isAdmin} currentUserId={user?.id} key={session.id} session={session} venueName={club?.venue_name} courtNumber={club?.court_number} timeFormat={club?.time_format} />)}
           </div>
