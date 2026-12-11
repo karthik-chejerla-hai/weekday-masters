@@ -14,7 +14,7 @@ export default function ThemeSwitch() {
   useEffect(() => {
     function sync(event: StorageEvent) {
       if (event.storageArea !== localStorage || (event.key !== key && event.key !== null)) return;
-      const enabled = event.newValue === 'dark';
+      const enabled = event.newValue !== 'light';
       applyTheme(enabled);
       setDark(enabled);
     }

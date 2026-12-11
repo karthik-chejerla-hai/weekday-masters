@@ -55,20 +55,20 @@ test('keeps one header balance and profile with spend navigation and balance ref
   if (!isMobile) await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
 });
 
-test('starts in light mode and remembers the theme across visits', async ({ page }) => {
-  await page.emulateMedia({ colorScheme: 'dark' });
+test('starts in dark mode and remembers the theme across visits', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/dashboard');
   const toggle = page.getByRole('switch', { name: 'Dark mode' });
-  await expect(toggle).not.toBeChecked();
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(248, 250, 252)');
-  await toggle.focus();
-  await page.keyboard.press('Space');
   await expect(toggle).toBeChecked();
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(2, 6, 23)');
-  await page.goto('/money');
-  await expect(toggle).toBeChecked();
-  await toggle.click();
-  await page.reload();
+  await toggle.focus();
+  await page.keyboard.press('Space');
   await expect(toggle).not.toBeChecked();
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(248, 250, 252)');
+  await page.goto('/money');
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await page.reload();
+  await expect(toggle).toBeChecked();
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(2, 6, 23)');
 });
